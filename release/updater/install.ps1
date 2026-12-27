@@ -6,6 +6,27 @@
   $baseUrl = '__BASE_URL__'
   $folder = $null
 
+  # Every reason behind an error. "See inner exception" on its own doesn't help anyone.
+  function Get-Reason($ErrorRecord) {
+    $reasons = @()
+    for ($e = $ErrorRecord.Exception; $e; $e = $e.InnerException) {
+      if ($reasons -notcontains $e.Message) { $reasons += $e.Message }
+    }
+    return $reasons -join ' '
+  }
+
+  # Tries again if the connection drops. An answer from the site, such as a wrong password, is passed straight on.
+  function Invoke-WithRetry([scriptblock] $Action) {
+    for ($attempt = 1; ; $attempt++) {
+      try { return & $Action }
+      catch {
+        if ($_.Exception.Response -or $attempt -ge 4) { throw }
+        Write-Host '  The connection to the releases site dropped. Trying again...' -ForegroundColor Yellow
+        Start-Sleep -Seconds 3
+      }
+    }
+  }
+
   function Find-PowerShell7 {
     $usual = "$env:ProgramFiles\PowerShell\7\pwsh.exe"
     if (Test-Path -LiteralPath $usual) { return $usual }
@@ -31,7 +52,7 @@
       $password = (New-Object System.Net.NetworkCredential('', $typed)).Password
       $authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("releases:$password"))
       try {
-        Invoke-WebRequest "$baseUrl/Update.ps1" -Headers @{ Authorization = $authorization } -OutFile $script -UseBasicParsing
+        Invoke-WithRetry { Invoke-WebRequest "$baseUrl/Update.ps1" -Headers @{ Authorization = $authorization } -OutFile $script -UseBasicParsing }
         break
       }
       catch {
@@ -49,7 +70,7 @@
     & $pwsh -NoProfile -ExecutionPolicy Bypass -File $script
   }
   catch {
-    Write-Host "`nSTOPPED: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "`nSTOPPED: $(Get-Reason $_)" -ForegroundColor Red
   }
   finally {
     Remove-Item Env:SUPPORT_HUB_AUTHORIZATION -ErrorAction SilentlyContinue

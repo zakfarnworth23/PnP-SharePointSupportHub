@@ -13,6 +13,27 @@ if (-not $documents) { $documents = $HOME }
 $downloads = Join-Path $documents 'Support Hub'
 $installedFile = Join-Path $settings 'installed.json'
 
+# Every reason behind an error. "See inner exception" on its own doesn't help anyone.
+function Get-Reason($ErrorRecord) {
+  $reasons = @()
+  for ($e = $ErrorRecord.Exception; $e; $e = $e.InnerException) {
+    if ($reasons -notcontains $e.Message) { $reasons += $e.Message }
+  }
+  return $reasons -join ' '
+}
+
+# Tries again if the connection drops. An answer from the site, such as a wrong password, is passed straight on.
+function Invoke-WithRetry([scriptblock] $Action) {
+  for ($attempt = 1; ; $attempt++) {
+    try { return & $Action }
+    catch {
+      if ($_.Exception.Response -or $attempt -ge 4) { throw }
+      Write-Host '  The connection to the releases site dropped. Trying again...' -ForegroundColor Yellow
+      Start-Sleep -Seconds 3
+    }
+  }
+}
+
 function Get-Installed {
   if (Test-Path -LiteralPath $installedFile) { return Get-Content -LiteralPath $installedFile -Raw | ConvertFrom-Json -AsHashtable }
   return @{}
@@ -22,7 +43,7 @@ function Get-Installed {
 function Get-App($App) {
   if ($App.file -notmatch '^[\w.-]+\.zip$') { throw "The release list has an unexpected file name: $($App.file)" }
   $zip = Join-Path ([IO.Path]::GetTempPath()) $App.file
-  Invoke-WebRequest "$BaseUrl/$($App.file)" -Headers $headers -OutFile $zip
+  Invoke-WithRetry { Invoke-WebRequest "$BaseUrl/$($App.file)" -Headers $headers -OutFile $zip }
   $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
   if ($hash -ne $App.sha256) {
     Remove-Item -LiteralPath $zip
@@ -38,7 +59,7 @@ try {
   Write-Host "`nSUPPORT HUB UPDATER" -ForegroundColor Cyan
   if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
   if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
-  $latest = Invoke-RestMethod "$BaseUrl/latest.json" -Headers $headers
+  $latest = Invoke-WithRetry { Invoke-RestMethod "$BaseUrl/latest.json" -Headers $headers }
   $installed = Get-Installed
 
   $new = @()
@@ -82,6 +103,6 @@ try {
   }
 }
 catch {
-  Write-Host "`nUPDATE STOPPED: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host "`nUPDATE STOPPED: $(Get-Reason $_)" -ForegroundColor Red
   exit 1
 }
