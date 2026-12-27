@@ -147,7 +147,7 @@ try {
 
   }
   else {
-    Write-Host 'This only uploads the new version of the app. Your sites, lists, settings and logo are not touched.'
+    Write-Host 'This uploads the new version of the app and makes fresh copies of the flows to import. Your sites, lists, settings and logo are not touched.'
     $tenantAnswer = if ($saved['Tenant']) { $saved['Tenant'] }
       else { Read-Answer 'Tenant' 'SharePoint name or address (for contoso.sharepoint.com, type contoso)' '^(https://)?[\w-]+(\.sharepoint\.com.*)?/?$' }
     $tenant = [regex]::Match($tenantAnswer, '^(?:https://)?([\w-]+)').Groups[1].Value.ToLower() -replace '-admin$', ''
@@ -156,10 +156,10 @@ try {
     Save-Answers
   }
 
-  Write-Step $(if ($Update) { 'Step 1 of 3: PnP PowerShell' } else { 'Step 1 of 6: PnP PowerShell' })
+  Write-Step $(if ($Update) { 'Step 1 of 4: PnP PowerShell' } else { 'Step 1 of 6: PnP PowerShell' })
   Install-PnP
 
-  Write-Step $(if ($Update) { 'Step 2 of 3: App registration' } else { 'Step 2 of 6: App registration for this installer' })
+  Write-Step $(if ($Update) { 'Step 2 of 4: App registration' } else { 'Step 2 of 6: App registration for this installer' })
   $clientId = Get-ClientId
 
   $adminUrl = "https://$tenant-admin.sharepoint.com"
@@ -243,8 +243,24 @@ try {
   Test-Lockdown $siteTeamUrl
 
   }
+  else {
+    Write-Step 'Step 3 of 4: Flows for your sites'
+    Invoke-Optional 'Flows: run the full installer (file 2) if you need them to import. Flows you have already imported keep working.' {
+      $hubUrl = "https://$tenant.sharepoint.com/sites/SupportHub"
+      Connect-Site $hubUrl
+      $current = @{}
+      Get-PnPListItem -List (Find-List 'Lists/SupportHubSettings').Id | ForEach-Object { $current["$($_['Title'])"] = "$($_['SettingValue'])" }
+      $teams = @(@('IT Support', 'ITSiteUrl', 'Lists/SupportHubRequests'), @('Site Team', 'SiteTeamSiteUrl', 'Lists/SiteTeamRequests'))
+      foreach ($team in $teams) {
+        $teamUrl = if ($current[$team[1]]) { $current[$team[1]].TrimEnd('/') } else { $hubUrl }
+        Connect-Site $teamUrl
+        Add-TeamFlows $team[0] $teamUrl $team[2]
+      }
+      Write-Host '  Only import these if you have not already. Flows you imported before keep working.'
+    }
+  }
 
-  Write-Step $(if ($Update) { 'Step 3 of 3: Upload the new version' } else { 'Step 5 of 6: Side panel in SharePoint' })
+  Write-Step $(if ($Update) { 'Step 4 of 4: Upload the new version' } else { 'Step 5 of 6: Side panel in SharePoint' })
   Publish-App 'support-hub.sppkg'
   if (-not $updateOnly) {
   Invoke-Optional 'Side panel: in the App Catalog site, open the Tenant Wide Extensions list and check that SupportHubPanel is there and not disabled.' {

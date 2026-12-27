@@ -1,11 +1,11 @@
 // Builds and tests both apps, then makes the website in /site: the downloads, latest.json and a page that lists them.
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
-import { APPS, SITES } from './apps.mjs';
+import { APPS, FLOWS, SITES } from './apps.mjs';
 import { page } from './page.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -59,6 +59,8 @@ writeFileSync(join(site, command), windows(fill('support-hub.cmd')));
 
 writeFileSync(join(site, 'latest.json'), JSON.stringify({ channel, released: new Date().toISOString(), apps: released }, undefined, 2));
 
+for (const flow of FLOWS) { copyFileSync(join(root, flow.from), join(site, flow.file)); }
+
 const line = `irm ${baseUrl}/install.ps1 | iex`;
 writeFileSync(join(site, 'index.html'), page(`Support Hub releases${live ? '' : ' (test)'}`, `<h1>Support Hub releases</h1>
 ${live ? '' : `<p class="test">These are test versions, and they install on whichever SharePoint you sign in to. The live ones will be at <a href="${SITES.live}">${SITES.live.replace('https://', '')}</a>.</p>`}
@@ -70,6 +72,12 @@ ${live ? '' : `<p class="test">These are test versions, and they install on whic
 <p><a class="button" href="/${command}" download>Download ${command}</a></p>
 <h3>Or paste this into PowerShell</h3>
 <div class="line"><code id="line">${line}</code><button class="button" type="button" id="copy">Copy</button></div>
+</section>
+<section>
+<h2>Power Automate flows</h2>
+<p><strong>Use the ones the installer makes.</strong> They are already filled in for your sites, and it shows you where they are when it finishes: Documents, Support Hub, then the Flows folder for each app.</p>
+<p>The ones below are blank. After importing one, open it and choose your own site address and list wherever it asks for them. The shared mailbox ones need your mailbox too.</p>
+<ul>${FLOWS.map(f => `<li><a href="/${f.file}">${f.name}</a>: ${f.summary}</li>`).join('')}</ul>
 </section>
 ${APPS.map(app => [app, released[app.key]]).map(([app, r]) => `<section>
 <h2>${r.name} ${r.version}</h2>

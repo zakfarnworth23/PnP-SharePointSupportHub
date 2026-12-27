@@ -55,12 +55,18 @@ try {
   }
   elseif ("$(Read-Host "`nInstall now? (Y/N)")".Trim() -notmatch '^y') { Write-Host 'Nothing was changed.'; return }
 
+  # The side panel has a longer set-up the first time, which also makes the sites, lists and settings.
+  $isSetUp = $true
+  if (-not $installed['panel']) {
+    $isSetUp = "$(Read-Host 'Is Support Hub already set up on your SharePoint? (Y/N)')".Trim() -notmatch '^n'
+  }
+
   foreach ($item in $new) {
     Write-Host "`nDownloading $($item.App.name) $($item.App.version)..."
     $folder = Get-App $item.App
     $setup = Join-Path $folder 'Files/Setup.ps1'
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setup)
-    if ($item.Key -eq 'panel') { $arguments += '-Update' }
+    if ($item.Key -eq 'panel' -and $isSetUp) { $arguments += '-Update' }
     & ([Environment]::ProcessPath) @arguments
     if ($LASTEXITCODE -ne 0) { throw "$($item.App.name) wasn't finished. Run this again once the message above is sorted out." }
     $installed[$item.Key] = $item.App.version
@@ -68,7 +74,12 @@ try {
     $installed | ConvertTo-Json | Set-Content -LiteralPath $installedFile
   }
   Write-Host "`nALL DONE" -ForegroundColor Green
-  Write-Host "The files, including any flows to import, are in $downloads"
+  $flows = @(Get-ChildItem -Path (Join-Path $downloads '*/Flows/*.zip') -ErrorAction SilentlyContinue)
+  if ($flows) {
+    Write-Host "`nPower Automate flows, filled in for your sites:" -ForegroundColor Cyan
+    $flows | ForEach-Object { Write-Host "  $($_.FullName)" }
+    Write-Host 'Import any you have not already: make.powerautomate.com > My flows > Import > Import Package (Legacy).'
+  }
 }
 catch {
   Write-Host "`nUPDATE STOPPED: $($_.Exception.Message)" -ForegroundColor Red
