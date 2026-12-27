@@ -602,6 +602,21 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   }
 }
 
+.previewBar {
+  margin-bottom: 20px;
+  padding: 10px 16px;
+  background: var(--hub-tint);
+  border-radius: 4px;
+}
+
+.previewButton {
+  position: fixed;
+  bottom: 24px;
+  left: 96px;
+  z-index: 1000;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
 .elsewhere {
   display: flex;
   flex-wrap: wrap;

@@ -29,6 +29,8 @@ interface IPlace {
   view: View;
   topic?: number;
   article?: number;
+  /** An article beside SharePoint's editor. */
+  preview?: boolean;
   text?: string;
 }
 
@@ -42,7 +44,7 @@ function readAddress(): IPlace & { area: string; isNew: boolean; title: string }
   const view: View = query.get('view') as View;
   const article: number = Number(query.get('article')) || 0;
   return {
-    area: query.get('area') || '', view: article ? 'article' : VIEWS.indexOf(view) !== -1 ? view : 'home', article: article || undefined, topic: Number(query.get('topic')) || undefined,
+    area: query.get('area') || '', view: article ? 'article' : VIEWS.indexOf(view) !== -1 ? view : 'home', article: article || undefined, preview: !!article && query.get('preview') === '1', topic: Number(query.get('topic')) || undefined,
     text: query.get('q') || undefined, isNew: query.get('new') === '1', title: query.get('title') || ''
   };
 }
@@ -50,10 +52,11 @@ function readAddress(): IPlace & { area: string; isNew: boolean; title: string }
 /** Keeps the address up to date, so that refreshing or sharing it comes back to the same place. */
 function writeAddress(area: string, place: IPlace): void {
   const url: URL = new URL(window.location.href);
-  ['area', 'view', 'topic', 'article', 'q', 'new', 'title'].forEach(name => url.searchParams.delete(name));
+  ['area', 'view', 'topic', 'article', 'preview', 'q', 'new', 'title'].forEach(name => url.searchParams.delete(name));
   url.searchParams.set('area', area);
   if (place.article) { url.searchParams.set('article', String(place.article)); } else if (place.view !== 'home') { url.searchParams.set('view', place.view); }
   if (place.topic) { url.searchParams.set('topic', String(place.topic)); }
+  if (place.preview) { url.searchParams.set('preview', '1'); }
   if (place.text) { url.searchParams.set('q', place.text); }
   window.history.replaceState(window.history.state, '', url.href);
 }
@@ -219,7 +222,7 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
   const renderArticle = (current: IArea): React.ReactElement => {
     const article: IArticle | undefined = all.filter(a => a.id === place.article)[0];
     return article
-      ? <ArticleView service={service} area={current} article={article} articles={all} settings={settings} onHome={() => go({ view: 'home' })}
+      ? <ArticleView service={service} area={current} article={article} articles={all} settings={settings} preview={!!place.preview && current.canWrite} onHome={() => go({ view: 'home' })}
           onTopic={() => go({ view: 'topic', topic: article.topicId })} onChanged={async text => { await load(); setMessage(text); }} />
       : <p>This article isn’t here any more, or you can’t open it. <button type="button" className={styles.linkButton} onClick={() => go({ view: 'home' })}>Back to {current.name}</button></p>;
   };
@@ -258,7 +261,7 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
               <button type="button" key={a.key} className={styles.tab} aria-current={a.key === area?.key ? 'page' : undefined} onClick={() => switchArea(a.key)}>{a.name}</button>
             ))}
           </div>
-          {area && (
+          {area && !place.preview && (
             <div role="navigation" className={styles.staffLinks} aria-label="For staff">
               {area.canWrite && tab('articles', 'Articles')}
               {area.canApprove && (area.needsApproval || waiting.length > 0) && tab('approvals', 'Approvals', waiting.length)}

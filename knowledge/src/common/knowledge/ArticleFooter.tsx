@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { createPortal } from 'react-dom';
+import { PrimaryButton } from '@fluentui/react/lib/Button';
 import { MessageBar } from '@fluentui/react/lib/MessageBar';
 import { ThemeProvider } from '@fluentui/react/lib/Theme';
 import styles from './Knowledge.module.scss';
@@ -49,11 +51,21 @@ export const ArticleFooter: React.FC<IArticleFooterProps> = ({ service, hub: hub
   // SharePoint shows the page again before it has finished sending it for approval.
   usePolling(load, 15000, !editing && !!found?.area.canWrite && found.article?.status !== 'Published');
 
+  const openPreview = (): void => {
+    const url: string = service.getPortalUrl({ area: siteUrl.replace(/\/+$/, '').split('/').pop()!, article: String(pageId), preview: '1' });
+    // The same window each time, beside the editor if there's room.
+    const width: number = Math.round(Math.max(480, window.screen.availWidth / 2));
+    window.open(url, `support-hub-preview-${pageId}`, `popup,width=${width},height=${window.screen.availHeight},left=${window.screen.availWidth - width},top=0`)?.focus();
+  };
   if (editing) {
     return (
-      <div className={styles.footerPart} style={hub.theme.vars}>
-        <p className={styles.muted}>Readers see this article in the Knowledge Base, with its contents and related articles at the side. Keep this at the bottom.</p>
-      </div>
+      <ThemeProvider theme={hub.theme.fluent} applyTo="none">
+        <div className={styles.footerPart} style={hub.theme.vars}>
+          <p className={styles.muted}>Readers see this article in the Knowledge Base, with its contents and related articles at the side. Use Preview to see it like that. Keep this at the bottom.</p>
+        </div>
+        {/* On the page itself, so that it stays in view wherever they are in the article. */}
+        {pageId > 0 && createPortal(<div className={styles.previewButton} style={hub.theme.vars}><PrimaryButton text="Preview as readers see it" onClick={openPreview} /></div>, document.body)}
+      </ThemeProvider>
     );
   }
   if (!found?.article) {

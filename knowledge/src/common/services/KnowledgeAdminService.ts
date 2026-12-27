@@ -36,7 +36,7 @@ export type AreaLook = Pick<IArea, 'name' | 'welcome' | 'intro' | 'colour' | 'co
 export interface IKnowledgeAdminService extends IKnowledgeService {
   getTemplates(area: IArea): Promise<{ id: number; name: string }[]>;
   /** What SharePoint keeps for the page. Read it with readContent. */
-  getContent(area: IArea, article: IArticle): Promise<string>;
+  getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }>;
   /** Makes a draft from a template, and returns the address to edit it at. */
   createArticle(area: IArea, article: INewArticle): Promise<string>;
   /** Publishes it, or sends it for approval if the area needs that. Returns a message if something needs saying. */
@@ -116,8 +116,9 @@ export class KnowledgeAdminService extends KnowledgeService implements IKnowledg
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  public async getContent(area: IArea, article: IArticle): Promise<string> {
-    return (await this._get<{ CanvasContent1?: string }>(`${area.siteUrl}/_api/sitepages/pages(${article.id})`)).CanvasContent1 || '';
+  public async getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }> {
+    const page = await this._get<{ Title?: string; CanvasContent1?: string }>(`${area.siteUrl}/_api/sitepages/pages(${article.id})`);
+    return { title: page.Title || article.title, canvas: page.CanvasContent1 || '' };
   }
 
   public async createArticle(area: IArea, { title, topicId, templateId }: INewArticle): Promise<string> {

@@ -59,9 +59,9 @@ export const ArticleStatusBox: React.FC<IArticlePartProps & { onChanged: (messag
   );
 };
 
-export const DidItHelp: React.FC<IArticlePartProps & { settings: IHubSettings }> = ({ service, area, article, settings }) => {
+export const DidItHelp: React.FC<IArticlePartProps & { settings: IHubSettings; preview?: boolean }> = ({ service, area, article, settings, preview }) => {
   const key: string = `support-hub-helped:${area.siteUrl}:${article.id}`;
-  const [vote, setVote] = React.useState<'yes' | 'no' | undefined>(() => readStored<'yes' | 'no'>(() => localStorage, key));
+  const [vote, setVote] = React.useState<'yes' | 'no' | undefined>(() => preview ? undefined : readStored<'yes' | 'no'>(() => localStorage, key));
   const answer = (helped: boolean): void => {
     setVote(helped ? 'yes' : 'no');
     store(() => localStorage, key, helped ? 'yes' : 'no');
@@ -69,7 +69,7 @@ export const DidItHelp: React.FC<IArticlePartProps & { settings: IHubSettings }>
   };
   return (
     <div className={styles.actions} role="group" aria-label="Did this help?">
-      {vote === undefined && <><strong>Did this help?</strong><DefaultButton text="Yes" onClick={() => answer(true)} /><DefaultButton text="No" onClick={() => answer(false)} /></>}
+      {vote === undefined && <><strong>Did this help?</strong><DefaultButton text="Yes" disabled={preview} onClick={() => answer(true)} /><DefaultButton text="No" disabled={preview} onClick={() => answer(false)} /></>}
       {vote === 'yes' && <span role="status">Thanks for telling us.</span>}
       {vote === 'no' && <><span role="status">Sorry about that.</span><ContactButton area={area} settings={settings} /></>}
     </div>

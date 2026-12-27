@@ -1,4 +1,4 @@
-SUPPORT HUB KNOWLEDGE BASE 1.1.1
+SUPPORT HUB KNOWLEDGE BASE 1.2.0
 
 Help articles that people can search and browse, with templates and approvals.
 It is optional, and works with or without the Support Hub. If the Support Hub is
@@ -22,6 +22,8 @@ WRITE AN ARTICLE
   Open the Knowledge Base, choose Articles, then Write an article. Pick a topic and a
   template, and it opens in SharePoint's own editor. When it's ready, choose Submit
   for approval there, or Send for approval in the Knowledge Base.
+  Choose Preview as readers see it, at the bottom left of the editor, to see it in its
+  own design in a second window. It updates when SharePoint saves your draft.
   Keep the Article footer at the bottom. It takes readers to the Knowledge Base, where
   the article shows in its own design. Text, pictures and tables show there. Anything
   else, such as a video, shows as a link to the SharePoint page.
