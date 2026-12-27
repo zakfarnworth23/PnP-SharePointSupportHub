@@ -20,9 +20,9 @@ export interface IHoverMessage {
   enabled: boolean;
   setEnabled: (enabled: boolean) => void;
   /** For the row of a request. The bubble points at the element marked data-hover-target inside it. */
-  handlers: (id: number, message: string) => Partial<IHoverHandlers>;
+  handlers: (id: string, message: string) => Partial<IHoverHandlers>;
   /** The ID of the bubble if it is showing for this request, so that screen readers can read it out. */
-  describedBy: (id: number) => string | undefined;
+  describedBy: (id: string) => string | undefined;
   hide: () => void;
   bubble: React.ReactElement | undefined;
 }
@@ -30,7 +30,7 @@ export interface IHoverMessage {
 /** A speech bubble with the message someone sent, when the mouse rests on a request or the keyboard reaches it. */
 export function useHoverMessage(theme: IHubTheme): IHoverMessage {
   const [enabled, setEnabled] = React.useState(() => readStored<string>(() => localStorage, SETTING_KEY) !== 'off');
-  const [shown, setShown] = React.useState<{ id: number; message: string; target: HTMLElement }>();
+  const [shown, setShown] = React.useState<{ id: string; message: string; target: HTMLElement }>();
   const timer = React.useRef<number>();
 
   const hide = React.useCallback((): void => {
@@ -48,7 +48,7 @@ export function useHoverMessage(theme: IHubTheme): IHoverMessage {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [shown, hide]);
 
-  const show = (id: number, message: string, row: HTMLElement, delay: number): void => {
+  const show = (id: string, message: string, row: HTMLElement, delay: number): void => {
     const target: HTMLElement | null = row.querySelector('[data-hover-target]');
     if (target && message.trim()) {
       window.clearTimeout(timer.current);

@@ -10,14 +10,14 @@ export function formatHours(hours: number): string {
 }
 
 /** The last six months for one team. Every bar carries its number, so no separate table is needed. */
-export const Reports: React.FC<{ service: IHelpdeskService; team: TeamKey }> = ({ service, team }) => {
+export const Reports: React.FC<{ service: IHelpdeskService; team: TeamKey; site?: string; siteFilter?: React.ReactNode }> = ({ service, team, site, siteFilter }) => {
   const [report, setReport] = React.useState<IReport>();
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
     let current: boolean = true;
-    service.getReport(team).then(loaded => { if (current) { setReport(loaded); } }, () => { if (current) { setFailed(true); } });
+    service.getReport(team, site).then(loaded => { if (current) { setReport(loaded); } }, () => { if (current) { setFailed(true); } });
     return () => { current = false; };
-  }, [service, team]);
+  }, [service, team, site]);
 
   if (!report) {
     return failed ? <p className={styles.empty}>The report couldn’t be loaded.</p> : <Spinner label="Loading…" />;
@@ -33,7 +33,7 @@ export const Reports: React.FC<{ service: IHelpdeskService; team: TeamKey }> = (
 
   return (
     <div className={styles.reports}>
-      <h2>Reports</h2>
+      <div className={styles.heading}><h2>Reports</h2><div className={styles.filters}>{siteFilter}</div></div>
       <p className={styles.muted}>The last six months</p>
 
       <section>

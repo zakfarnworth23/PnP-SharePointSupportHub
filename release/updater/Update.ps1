@@ -119,6 +119,7 @@ function Get-InstalledVersions($Tenant, $Apps) {
   if ($hub -and $installed['panel']) {
     Connect-Site $hubUrl
     $installed.IsSetUp = [bool] (Find-List 'Lists/SupportHubSettings')
+    $installed.NewSites = @(Get-Sites | Where-Object { -not $_.SetUpAs -and $_.Name } | ForEach-Object { $_.Name })
   }
   return $installed
 }
@@ -171,8 +172,12 @@ try {
     # The Helpdesk's installer does it.
     if (@($new | ForEach-Object Key) -notcontains 'helpdesk') { $new += @{ Key = 'helpdesk'; App = $latest.apps.helpdesk } }
   }
+  if ($installed.IsSetUp -and $installed.NewSites) {
+    Write-Host "`nNew sites to set up: $($installed.NewSites -join ', ')" -ForegroundColor Cyan
+    $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
+  }
   if (-not $new) {
-    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Install again anyway?")) { return }
+    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Run it again anyway, for example to add a site?")) { return }
     $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
   }
   elseif (-not (Confirm-Yes "`nInstall on $($tenant.Name).sharepoint.com now?")) { Write-Host 'Nothing was changed.'; return }

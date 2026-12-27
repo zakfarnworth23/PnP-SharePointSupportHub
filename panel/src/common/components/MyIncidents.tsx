@@ -6,7 +6,7 @@ import { Dialog, DialogFooter, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
-import { FILTERS, matchesFilter, RESOLVED } from '../services/ISupportHubService';
+import { FILTERS, matchesFilter, RESOLVED, siteName } from '../services/ISupportHubService';
 import type { IHubSettings, ISupportHubService, ITeam, ITrackedRequest, IUpdate, RequestFilter, TeamKey } from '../services/ISupportHubService';
 import { isAfter, lastSeen, requestKey } from '../services/unread';
 import { usePolling } from './usePolling';
@@ -29,13 +29,14 @@ interface IRequestDetailProps {
   service: ISupportHubService;
   request: ITrackedRequest;
   team: ITeam;
-  teamEmail: string;
+  /** Empty if there is only one site. */
+  place: string;
   userEmail: string;
   onSeen: (request: ITrackedRequest, at: string) => void;
   onClosed: () => void;
 }
 
-const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, teamEmail, userEmail, onSeen, onClosed }) => {
+const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, place, userEmail, onSeen, onClosed }) => {
   const [updates, setUpdates] = React.useState<IUpdate[]>();
   const [text, setText] = React.useState('');
   const [posting, setPosting] = React.useState(false);
@@ -79,7 +80,7 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
     }
     await load();
     try {
-      await service.emailUpdate(request, update, teamEmail);
+      await service.emailUpdate(request, update);
     } catch {
       setError(`Your update was added, but ${team.sentenceName} couldn’t be emailed about it.`);
     }
@@ -100,7 +101,7 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
     onClosed();
     await load();
     try {
-      await service.emailUpdate(request, reason.trim() || 'I’ve closed this request.', teamEmail, true);
+      await service.emailUpdate(request, reason.trim() || 'I’ve closed this request.', true);
     } catch {
       setError(`Your request was closed, but ${team.sentenceName} couldn’t be emailed about it.`);
     }
@@ -115,6 +116,7 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
       <p className={styles.intro}>#{request.id}, sent {formatDate(request.created)}</p>
       <dl className={styles.details}>
         <dt>Status</dt><dd><Status value={request.status} /></dd>
+        {place && <><dt>Site</dt><dd>{place}</dd></>}
         <dt>Location</dt><dd>{request.location}</dd>
         <dt>Category</dt><dd>{request.category}{request.equipment && ` (${request.equipment})`}</dd>
         <dt>Problem</dt><dd>{request.description}</dd>
@@ -170,11 +172,13 @@ export interface IMyIncidentsProps {
   /** Keys of requests with something new from a team. */
   unread: string[];
   onSeen: (request: ITrackedRequest, at: string) => void;
+  /** The key of a request to start at. */
+  openRequest?: string;
   onBack: () => void;
 }
 
 /** The signed-in user's own requests, with the status the team has set and the entries in the Updates column. */
-export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, userEmail, unread, onSeen, onBack }) => {
+export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, userEmail, unread, onSeen, openRequest, onBack }) => {
   const [requests, setRequests] = React.useState<ITrackedRequest[]>();
   const [failed, setFailed] = React.useState<TeamKey[]>([]);
   const [filter, setFilter] = React.useState<RequestFilter>('Open');
@@ -188,11 +192,13 @@ export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, us
     Promise.all(keys.map(team => service.getMyRequests(team).catch(() => undefined))).then(results => {
       if (current) {
         setFailed(keys.filter((_, index) => !results[index]));
-        setRequests(results.reduce<ITrackedRequest[]>((all, result) => all.concat(result || []), []));
+        const all: ITrackedRequest[] = results.reduce<ITrackedRequest[]>((list, result) => list.concat(result || []), []);
+        setRequests(all);
+        setSelected(all.filter(r => requestKey(r) === openRequest)[0]);
       }
     }, () => undefined);
     return () => { current = false; };
-  }, [service]);
+  }, [service, openRequest]);
 
   const update = (request: ITrackedRequest, changes: Partial<ITrackedRequest>): void => {
     const apply = (r: ITrackedRequest): ITrackedRequest => requestKey(r) === requestKey(request) ? { ...r, ...changes } : r;
@@ -238,7 +244,7 @@ export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, us
         <Icon name="back" size={16} /> {selected ? requestsLabel : 'Back'}
       </button>
       {selected && (
-        <RequestDetail key={requestKey(selected)} service={service} request={selected} team={teams[selected.team]} teamEmail={settings.teamEmails[selected.team]}
+        <RequestDetail key={requestKey(selected)} service={service} request={selected} team={teams[selected.team]} place={siteName(settings, selected.site)}
           userEmail={userEmail} onSeen={seen} onClosed={() => update(selected, { status: RESOLVED, modified: new Date().toISOString() })} />
       )}
       {!selected && (
@@ -270,7 +276,7 @@ export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, us
                   {isUnread(request) && <span className={styles.newLabel}>New update</span>}
                 </span>
                 <span className={styles.requestSubject}>{request.subject}</span>
-                <span className={styles.buttonHint}>#{request.id}, sent {formatDate(request.created)}</span>
+                <span className={styles.buttonHint}>#{request.id}, {siteName(settings, request.site) && `${siteName(settings, request.site)}, `}sent {formatDate(request.created)}</span>
               </span>
               <Status value={request.status} />
             </button>

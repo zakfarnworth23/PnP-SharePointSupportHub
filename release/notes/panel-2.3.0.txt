@@ -1,0 +1,4 @@
+More than one site, each with its own locked lists, staff and email addresses
+Emails have a new design with your logo, and you can edit them in a SharePoint list
+The button in an email opens the panel at that request
+The bottom of the panel says whether it is Stage or Prod

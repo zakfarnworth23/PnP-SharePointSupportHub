@@ -3,7 +3,21 @@ import type { Appearance } from '../theme';
 
 export type TeamKey = 'it' | 'siteTeam';
 
+/** A place, such as a school or an office, with its own lists for each team. */
+export interface ISite {
+  /** Empty for the first site, whose lists are the original ones. The others have it at the end of their lists' addresses. */
+  key: string;
+  name: string;
+  /** What it was called when its lists and groups were made, which their names still use. */
+  setUpAs: string;
+  teamEmails: Record<TeamKey, string>;
+  /** Whether the team's emails come from the team's address, instead of from whoever sent them. */
+  sendFromTeam: boolean;
+}
+
 export interface IHubSettings {
+  /** There is always at least one. With only one, sites aren't mentioned anywhere. */
+  sites: ISite[];
   logoUrl: string;
   organisationName: string;
   teamEmails: Record<TeamKey, string>;
@@ -33,6 +47,7 @@ export interface ITeam {
   listPath: string;
   /** Private notes, which people who send requests can't open. */
   notesTitle: string;
+  notesPath: string;
   staffGroup: string;
   /** Used only if the choices can't be read from the list's Category column. */
   defaultCategories: string[];
@@ -47,6 +62,7 @@ export const TEAMS: Record<TeamKey, ITeam> = {
     listTitle: 'IT Support Requests',
     listPath: 'Lists/SupportHubRequests',
     notesTitle: 'IT Support Notes',
+    notesPath: 'Lists/ITSupportNotes',
     staffGroup: 'IT Support Staff',
     defaultCategories: ['PC', 'Laptop', 'Internet connectivity', 'Blocked website', AUDIO_VISUAL, 'Other']
   },
@@ -58,12 +74,16 @@ export const TEAMS: Record<TeamKey, ITeam> = {
     listTitle: 'Site Team Requests',
     listPath: 'Lists/SiteTeamRequests',
     notesTitle: 'Site Team Notes',
+    notesPath: 'Lists/SiteTeamNotes',
     staffGroup: 'Site Team Staff',
     defaultCategories: ['Repairs', 'Heating or lighting', 'Cleaning', 'Furniture or room set-up', 'Health and safety', 'Other']
   }
 };
 
+export const ONLY_SITE: ISite = { key: '', name: '', setUpAs: '', teamEmails: { it: '', siteTeam: '' }, sendFromTeam: true };
+
 export const DEFAULT_SETTINGS: IHubSettings = {
+  sites: [ONLY_SITE],
   logoUrl: '',
   organisationName: 'Support Hub',
   teamEmails: { it: '', siteTeam: '' },
@@ -84,6 +104,8 @@ export const PRIORITIES: string[] = ['Low', 'Normal', 'High'];
 export interface ISupportRequest {
   name: string;
   email: string;
+  /** The key of the site it's for. */
+  site: string;
   location: string;
   category: string;
   /** Only used when the category is Audio Visual. */
@@ -94,9 +116,15 @@ export interface ISupportRequest {
   attachments: IAttachment[];
 }
 
-export interface ITrackedRequest {
+/** Request numbers start again in each list, so all three are needed. */
+export interface IRequestRef {
   team: TeamKey;
+  /** The key of its site. */
+  site: string;
   id: number;
+}
+
+export interface ITrackedRequest extends IRequestRef {
   subject: string;
   status: string;
   created: string;
@@ -134,6 +162,11 @@ export interface IFormChoices {
   equipment: string[];
 }
 
+/** The name of a request's site, or nothing if there is only one. */
+export function siteName(settings: { sites: ISite[] }, key: string): string {
+  return settings.sites.length > 1 ? settings.sites.filter(site => site.key === key)[0]?.name || '' : '';
+}
+
 export function isAudioVisual(category: string): boolean {
   return category.trim().toLowerCase() === AUDIO_VISUAL.toLowerCase();
 }
@@ -147,9 +180,13 @@ export interface ISupportHubService {
   /** Uploads a logo to the Support Hub site and returns its address. */
   uploadLogo(file: File): Promise<string>;
   getListUrl(team: TeamKey): string;
-  getFormChoices(team: TeamKey): Promise<IFormChoices>;
-  /** Emails the team from the signed-in user's own mailbox. */
-  sendSupportRequest(team: TeamKey, request: ISupportRequest, to: string, savedId?: number): Promise<void>;
+  /** The lists that owners edit to change the sites and the emails. */
+  getHubListUrl(list: 'sites' | 'emails'): string;
+  /** The sites that this user can send requests to. SharePoint decides, from the permissions on each list. */
+  getMySites(team: TeamKey): Promise<ISite[]>;
+  getFormChoices(team: TeamKey, site?: string): Promise<IFormChoices>;
+  /** Emails the team from the signed-in user's own mailbox. Returns false if that email has been turned off. */
+  sendSupportRequest(team: TeamKey, request: ISupportRequest, savedId?: number): Promise<boolean>;
   /** Saves the request to the team's own list. */
   saveRequest(team: TeamKey, request: ISupportRequest): Promise<ISavedRequest>;
   getMyRequests(team: TeamKey): Promise<ITrackedRequest[]>;
@@ -163,9 +200,11 @@ export interface ISupportHubService {
   /** Lets the person who sent a request close it, with an optional reason. */
   closeRequest(request: ITrackedRequest, reason: string): Promise<void>;
   /** Emails the team, from the signed-in user's mailbox, about an update they have added. */
-  emailUpdate(request: ITrackedRequest, text: string, to: string, closed?: boolean): Promise<void>;
+  emailUpdate(request: ITrackedRequest, text: string, closed?: boolean): Promise<void>;
 }
 
+/** In an address, opens the side panel at one of the user's requests. */
+export const OPEN_REQUEST: string = 'supportrequest';
 export const IN_PROGRESS: string = 'In progress';
 export const WAITING: string = 'Waiting for reply';
 export const RESOLVED: string = 'Resolved';

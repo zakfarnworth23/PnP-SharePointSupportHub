@@ -151,6 +151,13 @@ export const CustomisePage: React.FC<ICustomisePageProps> = ({ service, settings
       {team('it', original.teams.it.name)}
       {team('siteTeam', original.teams.siteTeam.name)}
 
+      <section className={styles.section}>
+        <h3 className={styles.subtitle}>Sites and emails</h3>
+        <p className={styles.fieldHint}>These are kept in lists. Changes to them show within about 5 minutes. To set up a site you have added, run the installer again.</p>
+        <a className={styles.websiteLink} href={service.getHubListUrl('sites')} target="_blank" rel="noopener noreferrer">Edit sites and their addresses <Icon name="external" size={16} /></a>
+        <a className={styles.websiteLink} href={service.getHubListUrl('emails')} target="_blank" rel="noopener noreferrer">Edit the emails <Icon name="external" size={16} /></a>
+      </section>
+
       <div className={styles.saveBar}>
         {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
         {status === 'saved' && <MessageBar messageBarType={MessageBarType.success}>Saved. Everyone gets the new look within about 5 minutes.</MessageBar>}

@@ -145,30 +145,66 @@ function Get-OrAddList([string] $Title, [string] $Url) {
   throw "The list '$Title' was created but SharePoint isn't showing it yet. Wait a minute and run the installer again."
 }
 
-# Copies a flow into the Flows folder, pointed at this site, list and mailbox, ready to import.
-function Set-FlowPackage([string] $Template, [string] $Name, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox) {
+# The end of the addresses of a site's lists. The apps work it out in the same way.
+function Get-SiteKey([string] $SetUpAs) { return ($SetUpAs.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-') }
+
+# The rows of the Support Hub Sites list. Main is the first site, whose lists are the original ones. The installer fills in
+# SetUpAs once a site's lists are ready, and its lists and groups keep that name even if the site is renamed.
+function Get-Sites {
+  $list = Find-List 'Lists/SupportHubSites'
+  if (-not $list) { return @{ Id = 0; Name = ''; SetUpAs = 'Main'; Key = ''; Label = ''; Path = ''; ITEmail = ''; SiteTeamEmail = '' } }
+  Get-PnPListItem -List "$($list.Id)" | ForEach-Object {
+    $setUpAs = "$($_['SetUpAs'])".Trim()
+    $key = if ($setUpAs -and $setUpAs -ne 'Main') { Get-SiteKey $setUpAs } else { '' }
+    @{
+      Id = $_['ID'] ?? $_.Id; Name = "$($_['Title'])".Trim(); SetUpAs = $setUpAs; Key = $key
+      # What goes on the end of the names and the addresses of its lists.
+      Label = $(if ($key) { " - $setUpAs" } else { '' }); Path = $(if ($key) { "-$key" } else { '' })
+      ITEmail = "$($_['ITSupportEmail'])".Trim(); SiteTeamEmail = "$($_['SiteTeamEmail'])".Trim()
+    }
+  }
+}
+
+# Copies a flow into the Flows folder, pointed at this site, list and mailbox, ready to import. $Site is a row from Get-Sites.
+# On the first site's, Others can have the names of the other sites.
+function Set-FlowPackage([string] $Team, [string] $Template, [string] $Kind, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox, $Site) {
   $folder = Join-Path $root 'Flows'
   New-Item $folder -ItemType Directory -Force | Out-Null
-  $package = Join-Path $folder $Name
+  $name = "$Team$($Site.Label) - $Kind.zip"
+  $package = Join-Path $folder $name
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "flows/$Template") -Destination $package -Force
-  $listId = (Find-List $ListUrl).Id
+  $listId = (Find-List "$ListUrl$($Site.Path)").Id
   Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
   $zip = [System.IO.Compression.ZipFile]::Open($package, 'Update')
   try {
-    $entry = $zip.Entries | Where-Object Name -eq 'definition.json'
-    $path = $entry.FullName
-    $reader = [System.IO.StreamReader]::new($entry.Open())
-    $json = $reader.ReadToEnd()
-    $reader.Dispose()
-    $json = $json -replace '"dataset":"https://[^"]*"', """dataset"":""$SiteUrl""" -replace '"table":"[^"]*"', """table"":""$listId"""
-    $json = $json.Replace('YOURMAILBOX', $Mailbox)
-    $entry.Delete()
-    $writer = [System.IO.StreamWriter]::new($zip.CreateEntry($path).Open())
-    $writer.Write($json)
-    $writer.Dispose()
+    foreach ($entry in @($zip.Entries | Where-Object Name -in 'definition.json', 'manifest.json')) {
+      $path = $entry.FullName
+      $reader = [System.IO.StreamReader]::new($entry.Open())
+      $json = $reader.ReadToEnd()
+      $reader.Dispose()
+      $json = $json -replace '"dataset":"https://[^"]*"', """dataset"":""$SiteUrl""" -replace '"table":"[^"]*"', """table"":""$listId"""
+      $json = $json.Replace('YOURMAILBOX', $Mailbox)
+      if ($Site.Key) {
+        # The site's name is in the subject of its emails, so that two sites can share a mailbox.
+        $text = ($Site.Name | ConvertTo-Json).Trim('"')
+        $json = $json.Replace("getByTitle('$Team Requests')", "getByTitle('$Team Requests$($Site.Label)')").Replace("[$Team #", "[$Team $text #")
+        $json = $json.Replace("(triggerOutputs()?['body/subject'],''),' #')", "(triggerOutputs()?['body/subject'],''),' $($text.Replace("'", "''")) #')")
+        $json = $json -replace '"displayName":"(Support Hub - [^"]*)"', """displayName"":""`$1$($Site.Label)"""
+      }
+      elseif ($Site.Others) {
+        # The first site's name isn't in its subjects, so its flow has to leave the other sites' emails alone.
+        $subject = "coalesce(triggerOutputs()?['body/subject'],'')"
+        $not = ($Site.Others | ForEach-Object { ",not(contains($subject,' $(($_ | ConvertTo-Json).Trim('"').Replace("'", "''")) #'))" }) -join ''
+        $json = $json.Replace("@and(contains($subject,' #')", "@and(contains($subject,' #')$not")
+      }
+      $entry.Delete()
+      $writer = [System.IO.StreamWriter]::new($zip.CreateEntry($path).Open())
+      $writer.Write($json)
+      $writer.Dispose()
+    }
   }
   finally { $zip.Dispose() }
-  Write-Host "  Ready to import: Flows\$Name"
+  Write-Host "  Ready to import: Flows\$name"
 }
 
 function Set-HubSetting([string] $Name, [string] $Value) {
@@ -272,26 +308,35 @@ function Clear-SignIn {
   try { Disconnect-PnPOnline -ClearPersistedLogin -WarningAction SilentlyContinue } catch { Write-Verbose 'Nothing to clear.' }
 }
 
-function Test-MailApproved {
-  return [bool] (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains 'Mail.Send' })
+function Test-MailApproved([string] $Scope = 'Mail.Send') {
+  return [bool] (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains $Scope })
 }
 
 # Lets the apps send email. Uploading an app asks SharePoint for this, but a new tenant can be slow to show the request, or
 # lose it, so this waits and then uploads the app again.
 function Approve-Mail([string] $FileName) {
-  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send. If it is not there, run this again.'
+  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send and Mail.Send.Shared. If they are not there, run this again.'
   Invoke-Optional $manual {
     Connect-Site $adminUrl
-    if (Test-MailApproved) { Write-Host '  Already approved.'; return }
-    Write-Host '  Emails are sent from the signed-in person''s own mailbox, which needs Mail.Send. Without it, no emails are sent.'
-    Write-Host '  SharePoint gives this to every SPFx add-in in your organisation, not only Support Hub.'
-    if (-not (Confirm-Yes 'Approve Mail.Send?')) { $todo.Add($manual); return }
+    $wanted = @('Mail.Send', 'Mail.Send.Shared' | Where-Object { -not (Test-MailApproved $_) })
+    if (-not $wanted) { Write-Host '  Already approved.'; return }
+    Write-Host '  Mail.Send lets the apps send email as the person signed in. Without it, no emails are sent.'
+    Write-Host '  Mail.Send.Shared lets staff send from their team''s address, but only if Exchange allows them to.'
+    Write-Host '  SharePoint gives these to every SPFx add-in in your organisation, not only Support Hub.'
+    if (-not (Confirm-Yes "Approve $($wanted -join ' and ')?")) { $todo.Add($manual); return }
     # What SharePoint gives the permission to. It can be turned off, or not made yet.
     if (-not (Get-PnPTenantServicePrincipal).AccountEnabled) { Enable-PnPTenantServicePrincipal -Force | Out-Null }
-    for ($try = 1; ; $try++) {
-      $request = Get-PnPTenantServicePrincipalPermissionRequests | Where-Object Scope -eq 'Mail.Send' | Select-Object -First 1
-      if ($request) { break }
-      if ($try -ge 24) { throw 'SharePoint is not showing the request.' }
+    for ($try = 1; $wanted; $try++) {
+      foreach ($scope in $wanted) {
+        $request = Get-PnPTenantServicePrincipalPermissionRequests | Where-Object Scope -eq $scope | Select-Object -First 1
+        if ($request) {
+          Approve-PnPTenantServicePrincipalPermissionRequest -RequestId $request.Id -Force | Out-Null
+          Write-Host "  Approved $scope."
+          $wanted = @($wanted | Where-Object { $_ -ne $scope })
+        }
+      }
+      if (-not $wanted) { break }
+      if ($try -ge 24) { throw "SharePoint is not showing the request for $($wanted -join ' and ')." }
       if ($try -eq 1) { Write-Host '  Waiting for SharePoint to show the request. This can take a few minutes...' }
       if ($try -eq 6) {
         Write-Host '  Uploading the app again, so that SharePoint asks again...'
@@ -300,7 +345,6 @@ function Approve-Mail([string] $FileName) {
       }
       Start-Sleep -Seconds 10
     }
-    Approve-PnPTenantServicePrincipalPermissionRequest -RequestId $request.Id -Force | Out-Null
-    Write-Host '  Approved. Close any open SharePoint tabs, and allow a few minutes before you send a test.'
+    Write-Host '  Close any open SharePoint tabs, and allow a few minutes before you send a test.'
   }
 }

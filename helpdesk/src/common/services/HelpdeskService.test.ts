@@ -6,18 +6,25 @@ import { cleanEmail, readEntry, type IServiceContext } from './SupportHubService
 
 const SAM = { name: 'Sam Reid', email: 'sam@contoso.com', key: 'i:0#.f|membership|sam@contoso.com' };
 const REQUEST: IDeskRequest = {
-  team: 'it', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
+  team: 'it', site: '', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
   location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', lastChangedByMe: false,
   priority: 'High', reporter: SAM, newReply: true
 };
 
+interface IAddress { emailAddress: { address: string } }
+interface IMail { subject: string; to: string; from?: string; replyTo?: string; text: string }
+
 /** Answers each address with the first matching entry, and records what was sent. */
-function setup(answers: [string, unknown][], mailWorks: boolean = true): { service: HelpdeskService; sent: { url: string; body: Record<string, unknown> }[]; mails: { subject: string; to: string; text: string }[] } {
+const SETTINGS: [string, unknown] = ['Support Hub Settings', { value: [
+  { Id: 1, Title: 'ITSupportEmail', SettingValue: 'it@contoso.com' }, { Id: 2, Title: 'SiteTeamEmail', SettingValue: 'site@contoso.com' }
+] }];
+
+function setup(answers: [string, unknown][], mailWorks: boolean = true, canSendAs: boolean = true): { service: HelpdeskService; sent: { url: string; body: Record<string, unknown> }[]; mails: IMail[] } {
   const sent: { url: string; body: Record<string, unknown> }[] = [];
-  const mails: { subject: string; to: string; text: string }[] = [];
+  const mails: IMail[] = [];
   const reply = (url: string): unknown => {
     const answer = answers.filter(([part]) => decodeURIComponent(url).indexOf(part) !== -1)[0];
-    return { ok: !!answer, status: answer ? 200 : 403, statusText: '', json: async () => answer?.[1] };
+    return { ok: !!answer, status: answer ? 200 : 404, statusText: '', json: async () => answer?.[1] };
   };
   const context = {
     spHttpClient: {
@@ -27,11 +34,13 @@ function setup(answers: [string, unknown][], mailWorks: boolean = true): { servi
         return reply(url);
       }
     },
-    msGraphClientFactory: { getClient: async () => ({ api: () => ({ post: async ({ message }: { message: { subject: string; toRecipients: { emailAddress: { address: string } }[]; body: { content: string } } }) => {
+    msGraphClientFactory: { getClient: async () => ({ api: () => ({ post: async ({ message }: { message: { subject: string; toRecipients: IAddress[]; from?: IAddress; replyTo?: IAddress[]; body: { content: string } } }) => {
       if (!mailWorks) { throw new Error('no'); }
-      mails.push({ subject: message.subject, to: message.toRecipients[0].emailAddress.address, text: message.body.content });
+      if (message.from && !canSendAs) { throw Object.assign(new Error('Not allowed'), { statusCode: 403, code: 'ErrorSendAsDenied' }); }
+      mails.push({ subject: message.subject, to: message.toRecipients[0].emailAddress.address, from: message.from?.emailAddress.address,
+        replyTo: message.replyTo?.[0].emailAddress.address, text: message.body.content });
     } }) }) },
-    pageContext: { web: { absoluteUrl: 'https://contoso.sharepoint.com/sites/SupportHub' } }
+    pageContext: { web: { absoluteUrl: 'https://contoso.sharepoint.com/sites/SupportHub' }, user: { displayName: 'Priya Shah' } }
   } as unknown as IServiceContext;
   return { service: new HelpdeskService(context), sent, mails };
 }
@@ -52,7 +61,8 @@ describe('HelpdeskService', () => {
     expect(sent[0].body).toMatchObject({ Updates: 'On our way', Status: 'Resolved', NewReply: '', NewForUser: 'Yes', NotifiedVersion: '2048' });
     expect(sent[0].body.ResolvedDate).toBeTruthy();
     expect(mails).toEqual([expect.objectContaining({ to: 'sam@contoso.com', subject: '[IT Support #42] No picture' })]);
-    expect(mails[0].text).toContain('changed to: Resolved');
+    expect(mails[0].text).toContain('Your request is resolved');
+    expect(mails[0].text).toContain('?supportrequest=it-42');
   });
 
   it('hands a reply back to the flow if the email fails', async () => {
@@ -84,9 +94,9 @@ describe('HelpdeskService', () => {
       ] }],
       ['currentuser', { Id: 5, Title: 'Priya Shah', Email: 'priya@contoso.com', LoginName: 'i:0#.f|membership|other@contoso.com' }]
     ]);
-    const staff = await service.getStaff('it');
+    const staff = await service.getStaff('it', '');
     expect(staff.map(s => s.email)).toEqual(['', 'priya@contoso.com', 'tom@contoso.com']);
-    expect(await service.emailMentions(REQUEST, 'x', staff, true)).toBe('A Guest: SharePoint has no email address for them.');
+    expect(await service.emailMentions(REQUEST, 'x', staff, true)).toBe('That was saved, but someone you mentioned couldn’t be emailed. A Guest: SharePoint has no email address for them.');
   });
 
   it('says why an email was not sent', () => {
@@ -100,9 +110,10 @@ describe('HelpdeskService', () => {
     const { service, sent, mails } = setup([
       ['items(42)/versions', { value: [{ VersionId: 1024, Created: '2026-01-02T00:00:00', Updates: 'Is it the boiler?', Status: 'New', Editor: { LookupId: 9, LookupValue: 'Priya' }, Author: { LookupId: 7 } }] }],
       ['IT Support Notes', { value: [{ Id: 1, Note: 'secret', Created: '2026-01-02T00:00:00Z' }] }],
-      ['AttachmentFiles', { value: [] }], ['items(42)', { OData__UIVersionString: '2.0', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-02T00:00:00Z' }], ['Site Team Requests', { Id: 7 }]
+      ['AttachmentFiles', { value: [] }], ['items(42)', { OData__UIVersionString: '2.0', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-02T00:00:00Z' }], ['Site Team Requests', { Id: 7 }], SETTINGS
     ]);
-    expect(await service.passOn(REQUEST, 'siteTeam', 'site@contoso.com')).toBe(7);
+    await service.getSettings();
+    expect(await service.passOn(REQUEST, 'siteTeam')).toBe(7);
     const created = sent.filter(s => s.url.indexOf('Site Team Requests') !== -1)[0].body;
     expect(created.Description).toContain('Priya: Is it the boiler?');
     expect(JSON.stringify(created)).not.toContain('secret');
@@ -110,8 +121,42 @@ describe('HelpdeskService', () => {
     expect(mails.map(m => m.to)).toEqual(['sam@contoso.com', 'site@contoso.com']);
   });
 
+  it('sends from the team’s address, or says why it couldn’t', async () => {
+    const reply = { reply: 'On our way' };
+    const allowed = setup([SETTINGS, ['items(42)', { OData__UIVersionString: '3.0' }]]);
+    await allowed.service.getSettings();
+    expect(await allowed.service.applyChanges(REQUEST, reply)).toBeUndefined();
+    expect(allowed.mails).toMatchObject([{ to: 'sam@contoso.com', from: 'it@contoso.com', subject: '[IT Support #42] No picture' }]);
+
+    const refused = setup([SETTINGS, ['items(42)', { OData__UIVersionString: '3.0' }]], true, false);
+    await refused.service.getSettings();
+    expect(await refused.service.applyChanges(REQUEST, reply)).toContain('isn’t allowed to send as it@contoso.com');
+    expect(refused.mails).toHaveLength(1);
+    expect(refused.mails[0]).toMatchObject({ to: 'sam@contoso.com', from: undefined, replyTo: 'it@contoso.com' });
+    // It was sent, so the flow must not send it again.
+    expect(refused.sent).toHaveLength(1);
+  });
+
+  it('brings the sites that staff can manage into one queue', async () => {
+    const manage = { EffectiveBasePermissions: { Low: '4294705151' } };
+    const contribute = { EffectiveBasePermissions: { Low: '1011028719' } };
+    const item = (Title: string): unknown => ({ value: [{ Id: 1, Title, Created: '2026-01-01T00:00:00Z', Modified: '2026-01-01T00:00:00Z', Author: { Title: 'Sam' } }] });
+    const { service, sent } = setup([SETTINGS,
+      ['SupportHubSites', { value: [{ Id: 1, Title: 'Riverside', SetUpAs: 'Main' }, { Id: 2, Title: 'Hillside', SetUpAs: 'Hillside' }, { Id: 3, Title: 'Other', SetUpAs: 'Other' }] }],
+      ['SupportHubRequests-hillside\')?', manage], ['SupportHubRequests-hillside\')/items(1)', {}], ['SupportHubRequests-hillside\')/items', item('Hill')], ['SupportHubRequests-other\')?', contribute], ['SupportHubRequests-other', item('Secret')],
+      ['IT Support Requests\')?', manage], ['IT Support Requests\')/items', item('River')], ['Site Team Requests\')?', contribute],
+      ['IT Support Staff - Hillside', { value: [{ Id: 9, Title: 'Tom Baker', Email: 'tom@contoso.com', PrincipalType: 1 }] }], ['currentuser', { Id: 5, Title: 'Priya Shah', Email: 'priya@contoso.com' }]
+    ]);
+    await service.getSettings();
+    expect(await service.getMyTeams()).toEqual(['it']);
+    expect((await service.getQueue('it', false)).map(x => [x.site, x.id, x.subject])).toEqual([['', 1, 'River'], ['hillside', 1, 'Hill']]);
+    expect((await service.getStaff('it', 'hillside')).map(x => x.name)).toEqual(['Priya Shah', 'Tom Baker']);
+    await service.markRead({ ...REQUEST, site: 'hillside', id: 1 });
+    expect(sent[0].url).toContain('/Lists/SupportHubRequests-hillside\')/items(1)');
+  });
+
   it('links a passed-on request to the person when the team opens its queue', async () => {
-    const { service, sent } = setup([['ValidateUpdateListItem', { value: [{ HasException: false }] }], ['items(7)', {}],
+    const { service, sent } = setup([['EffectiveBasePermissions', { EffectiveBasePermissions: { Low: '4294705151' } }], ['ValidateUpdateListItem', { value: [{ HasException: false }] }], ['items(7)', {}],
       ['items?', { value: [{ Id: 7, Title: 'x', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-01T00:00:00Z', OnBehalfOf: JSON.stringify(SAM), Author: { Title: 'Priya' } }] }]]);
     expect((await service.getQueue('siteTeam', false))[0].reporter).toEqual(SAM);
     expect(JSON.stringify(sent[0].body)).toContain('membership|sam@contoso.com');

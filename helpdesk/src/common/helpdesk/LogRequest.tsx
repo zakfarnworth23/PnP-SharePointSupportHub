@@ -4,14 +4,17 @@ import { TextField } from '@fluentui/react/lib/TextField';
 import { DefaultButton, PrimaryButton } from '@fluentui/react/lib/Button';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './Helpdesk.module.scss';
-import { isAudioVisual, PRIORITIES, type IFormChoices, type ITeam } from '../services/ISupportHubService';
+import { isAudioVisual, PRIORITIES, type IFormChoices, type ISite, type ITeam } from '../services/ISupportHubService';
 import type { IHelpdeskService, IPerson } from '../services/HelpdeskService';
 import { renderCaret, toOptions } from './shared';
 
 export interface ILogRequestProps {
   service: IHelpdeskService;
   team: ITeam;
-  choices: IFormChoices;
+  /** The sites the user can log requests for. */
+  sites: ISite[];
+  /** The one they are looking at, if they have chosen one. */
+  site?: string;
   onCancel: () => void;
   onLogged: (id: number) => void;
 }
@@ -19,7 +22,9 @@ export interface ILogRequestProps {
 const EMPTY = { location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
 
 /** For staff to log a request for someone who phoned or asked in person. */
-export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, choices, onCancel, onLogged }) => {
+export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, sites, site: chosen, onCancel, onLogged }) => {
+  const [site, setSite] = React.useState(sites.length === 1 ? sites[0].key : chosen);
+  const [choices, setChoices] = React.useState<IFormChoices>();
   const [answers, setAnswers] = React.useState(EMPTY);
   const [person, setPerson] = React.useState<IPerson>();
   const [query, setQuery] = React.useState('');
@@ -40,20 +45,30 @@ export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, choices,
     return () => { current = false; window.clearTimeout(timer); };
   }, [service, query, person]);
 
+  React.useEffect(() => {
+    if (site === undefined) {
+      return undefined;
+    }
+    let current: boolean = true;
+    setChoices(undefined);
+    service.getFormChoices(team.key, site).then(loaded => { if (current) { setChoices(loaded); } }, () => undefined);
+    return () => { current = false; };
+  }, [service, team.key, site]);
+
   const update = (change: Partial<typeof EMPTY>): void => setAnswers(previous => ({ ...previous, ...change }));
   const missing = (value: string): string | undefined => showRequired && !value.trim() ? 'This field is required.' : undefined;
   const needsEquipment: boolean = team.key === 'it' && isAudioVisual(answers.category);
 
   const save = async (): Promise<void> => {
     const { location, category, subject, description, equipment } = answers;
-    if (!person || ![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
+    if (!person || site === undefined || ![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
       setShowRequired(true);
       return;
     }
     setSaving(true);
     setError('');
     try {
-      onLogged(await service.logRequest(team.key, person, { ...answers, name: person.name, email: person.email, attachments: [] }));
+      onLogged(await service.logRequest(team.key, person, { ...answers, site, name: person.name, email: person.email, attachments: [] }));
     } catch {
       setError('The request couldn’t be saved. Try again.');
       setSaving(false);
@@ -81,13 +96,19 @@ export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, choices,
               </ul>
             )}
           </div>}
+      {sites.length > 1 && (
+        <Dropdown label="Site" required placeholder="Choose a site" options={sites.map(s => ({ key: `site-${s.key}`, text: s.name }))}
+          selectedKey={site === undefined ? null : `site-${site}`} disabled={saving} onRenderCaretDown={renderCaret}
+          errorMessage={showRequired && site === undefined ? 'This field is required.' : undefined}
+          onChange={(_, option) => { if (option) { setSite(String(option.key).substring(5)); update({ category: '', equipment: '' }); } }} />
+      )}
       <TextField label="Classroom, office or location" required maxLength={100} value={answers.location} disabled={saving}
         errorMessage={missing(answers.location)} onChange={(_, value) => update({ location: value || '' })} />
-      <Dropdown label="Category" required placeholder="Choose a category" options={toOptions(choices.categories)} selectedKey={answers.category || null}
-        disabled={saving} errorMessage={missing(answers.category)} onRenderCaretDown={renderCaret}
+      <Dropdown label="Category" required placeholder={choices ? 'Choose a category' : site === undefined ? 'Choose a site first' : 'Loading…'} options={toOptions(choices?.categories || [])} selectedKey={answers.category || null}
+        disabled={saving || !choices} errorMessage={missing(answers.category)} onRenderCaretDown={renderCaret}
         onChange={(_, option) => option && update({ category: option.text, equipment: '' })} />
       {needsEquipment && (
-        <Dropdown label="Equipment" required placeholder="Choose the equipment" options={toOptions(choices.equipment)} selectedKey={answers.equipment || null}
+        <Dropdown label="Equipment" required placeholder="Choose the equipment" options={toOptions(choices?.equipment || [])} selectedKey={answers.equipment || null}
           disabled={saving} errorMessage={missing(answers.equipment)} onRenderCaretDown={renderCaret}
           onChange={(_, option) => option && update({ equipment: option.text })} />
       )}

@@ -9,7 +9,8 @@ import styles from './Helpdesk.module.scss';
 import { Icon } from '../components/Icons';
 import { useHub } from '../components/useHub';
 import { usePolling } from '../components/usePolling';
-import { RESOLVED, WAITING, type IFormChoices, type TeamKey } from '../services/ISupportHubService';
+import { CHANNEL } from '../channel';
+import { RESOLVED, siteName, WAITING, type IFormChoices, type ISite, type TeamKey } from '../services/ISupportHubService';
 import type { IDeskRequest, IHelpdeskService, IStaffMember } from '../services/HelpdeskService';
 import { LogRequest } from './LogRequest';
 import { Reports } from './Reports';
@@ -33,6 +34,7 @@ export interface ITeamData {
 
 const VIEWS = ['All open', 'Assigned to me', 'Not assigned', 'Waiting for reply', 'Resolved'] as const;
 type View = typeof VIEWS[number];
+const ALL_SITES: string = 'All my sites';
 const ANY_CATEGORY: string = 'Any category';
 const ANY_PRIORITY: string = 'Any priority';
 const PRIORITY_ORDER: string[] = ['High', 'Normal', 'Low'];
@@ -60,9 +62,11 @@ export function sortRequests(requests: IDeskRequest[], sort: string): IDeskReque
 }
 
 /** The team and request in a link from an email. */
-function readLink(): { team?: string; request?: number } {
+function readLink(): { team?: string; request?: string } {
   const query: URLSearchParams = new URLSearchParams(window.location.search);
-  return { team: query.get('team') || undefined, request: Number(query.get('request')) || undefined };
+  const team: string | undefined = query.get('team') === 'siteTeam' ? 'siteTeam' : query.get('team') === 'it' ? 'it' : undefined;
+  const id: number = Number(query.get('request'));
+  return { team, request: id ? requestKey({ team: (team || 'it') as TeamKey, site: query.get('site') || '', id }) : undefined };
 }
 
 export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmail, version }) => {
@@ -71,13 +75,16 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   const [link] = React.useState(readLink);
   const [teams, setTeams] = React.useState<TeamKey[]>();
   const [team, setTeam] = React.useState<TeamKey>('it');
-  const [data, setData] = React.useState<ITeamData>();
+  const [sites, setSites] = React.useState<ISite[]>([]);
+  // By the key of the site, loaded as each one is needed.
+  const [allData, setAllData] = React.useState<Record<string, ITeamData>>({});
   const [queue, setQueue] = React.useState<IDeskRequest[]>();
   const [resolved, setResolved] = React.useState<IDeskRequest[]>();
   const [failed, setFailed] = React.useState(false);
   const [view, setView] = React.useState<View>('All open');
   const [page, setPage] = React.useState<'queue' | 'reports' | 'log'>('queue');
-  const [openId, setOpenId] = React.useState<number | undefined>(link.request);
+  const [openId, setOpenId] = React.useState<string | undefined>(link.request);
+  const [site, setSite] = React.useState<string>();
   const [search, setSearch] = React.useState('');
   const [category, setCategory] = React.useState(ANY_CATEGORY);
   const [priority, setPriority] = React.useState(ANY_PRIORITY);
@@ -138,17 +145,33 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
     }
     setQueue(undefined);
     setResolved(undefined);
-    setData(undefined);
+    setAllData({});
+    setSites([]);
+    setSite(undefined);
     load().catch(() => undefined);
-    Promise.all([service.getFormChoices(team), service.getStaff(team), service.getStatuses(team).catch(() => [])]).then(([choices, staff, statuses]) => {
-      if (current.current === team) {
-        setData({ choices, staff, statuses: statuses.length ? statuses : ['New', 'In progress', WAITING, RESOLVED] });
-      }
+    service.getDeskSites(team).then(mine => {
+      if (current.current === team) { setSites(mine); }
     }, () => setFailed(true));
   }, [service, team, allowed, load]);
 
+  const open: IDeskRequest | undefined = openId === undefined ? undefined
+    : (queue || []).concat(resolved || []).filter(r => requestKey(r) === openId)[0];
+  // Until a request is opened, any one of the sites will do. It gives the user's own ID, which is the same for all of them.
+  const needed: string | undefined = open ? open.site : (site === undefined ? sites[0]?.key : site);
+  const data: ITeamData | undefined = needed === undefined ? undefined : allData[needed];
+  React.useEffect(() => {
+    if (!allowed || needed === undefined || data) {
+      return;
+    }
+    Promise.all([service.getFormChoices(team, needed), service.getStaff(team, needed), service.getStatuses(team, needed).catch(() => [])]).then(([choices, staff, statuses]) => {
+      if (current.current === team) {
+        setAllData(previous => ({ ...previous, [needed]: { choices, staff, statuses: statuses.length ? statuses : ['New', 'In progress', WAITING, RESOLVED] } }));
+      }
+    }, () => setFailed(true));
+  }, [service, team, allowed, needed, data]);
+
   const wantsResolved: boolean = allowed && !resolved && (view === RESOLVED
-    || (openId !== undefined && !!queue && !queue.some(r => r.id === openId)));
+    || (openId !== undefined && !!queue && !queue.some(r => requestKey(r) === openId)));
   React.useEffect(() => { if (wantsResolved) { loadResolved().catch(() => undefined); } }, [wantsResolved, loadResolved]);
 
   const refresh = async (): Promise<void> => {
@@ -175,19 +198,28 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   const text: string = search.trim().toLowerCase();
   const shown: IDeskRequest[] | undefined = source && sortRequests(source.map(r => ({ ...r, newReply: isUnread(r) })).filter(r =>
     inView(r, view, myId)
+    && (site === undefined || r.site === site)
     && (category === ANY_CATEGORY || r.category === category)
     && (priority === ANY_PRIORITY || r.priority === priority)
-    && (!text || [`#${r.id}`, r.subject, r.description, r.location, r.category, r.reporter.name, r.assignedTo?.name || '']
+    && (!text || [`#${r.id}`, r.subject, r.description, r.location, settings ? siteName(settings, r.site) : '', r.category, r.reporter.name, r.assignedTo?.name || '']
       .some(value => value.toLowerCase().indexOf(text) !== -1))), sort);
-  const open: IDeskRequest | undefined = openId === undefined ? undefined
-    : (queue || []).concat(resolved || []).filter(r => r.id === openId)[0];
+  const manySites: boolean = sites.length > 1;
+  // Sites can have their own categories, so include any that are in use.
+  const categories: string[] = (data?.choices.categories || []).concat((source || []).map(r => r.category))
+    .filter((name, index, all) => !!name && all.indexOf(name) === index);
+  const siteOptions = [{ key: ALL_SITES, text: ALL_SITES }].concat(sites.map(x => ({ key: `site-${x.key}`, text: x.name })));
+  const siteFilter: React.ReactElement | false = manySites && (
+    <Dropdown ariaLabel="Site" options={siteOptions} selectedKey={site === undefined ? ALL_SITES : `site-${site}`} onRenderCaretDown={renderCaret}
+      onChange={(_, option) => option && setSite(option.key === ALL_SITES ? undefined : String(option.key).substring(5))} />
+  );
 
   const renderQueue = (): React.ReactElement => (
     <>
       <div className={styles.heading}>
         <h2>{view}</h2>
         <div className={styles.filters}>
-          <Dropdown ariaLabel="Category" options={toOptions([ANY_CATEGORY].concat(data?.choices.categories || []))} selectedKey={category}
+          {siteFilter}
+          <Dropdown ariaLabel="Category" options={toOptions([ANY_CATEGORY].concat(categories))} selectedKey={category}
             onRenderCaretDown={renderCaret} onChange={(_, option) => option && setCategory(option.text)} />
           <Dropdown ariaLabel="Priority" options={toOptions([ANY_PRIORITY].concat(PRIORITY_ORDER))} selectedKey={priority}
             onRenderCaretDown={renderCaret} onChange={(_, option) => option && setPriority(option.text)} />
@@ -201,25 +233,27 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
         <table className={styles.queue}>
           <thead>
             <tr>
-              <th className={styles.colSubject}>Request</th><th>From</th><th className={styles.colExtra}>Location</th><th className={`${styles.colExtra} ${styles.colCategory}`}>Category</th>
+              <th className={styles.colSubject}>Request</th><th>From</th><th className={manySites ? styles.colSite : styles.colExtra}>{manySites ? 'Site and location' : 'Location'}</th><th className={`${styles.colExtra} ${styles.colCategory}`}>Category</th>
               <th className={styles.colPriority}>Priority</th><th className={styles.colAssigned}>Assigned to</th><th className={styles.colStatus}>Status</th><th className={styles.colUpdated}>Updated</th>
             </tr>
           </thead>
           <tbody>
             {shown.map(r => (
-              <tr key={r.id} className={r.newReply ? styles.isNew : undefined} {...hover.handlers(r.id, r.description)}
-                onClick={() => { hover.hide(); setOpenId(r.id); setMessage(''); }}>
+              <tr key={requestKey(r)} className={r.newReply ? styles.isNew : undefined} {...hover.handlers(requestKey(r), r.description)}
+                onClick={() => { hover.hide(); setOpenId(requestKey(r)); setMessage(''); }}>
                 <td>
-                  <button type="button" className={styles.subject} data-hover-target aria-describedby={hover.describedBy(r.id)}>{r.subject}</button>
+                  <button type="button" className={styles.subject} data-hover-target aria-describedby={hover.describedBy(requestKey(r))}>{r.subject}</button>
                   <span className={styles.number}>#{r.id}{r.newReply && <span className={styles.newLabel}>New reply</span>}</span>
                 </td>
                 <td>{r.reporter.name}</td>
-                <td className={styles.colExtra}>{r.location}</td>
+                {manySites
+                  ? <td className={styles.colSite}>{siteName(settings!, r.site)}<div className={styles.muted}>{r.location}</div></td>
+                  : <td className={styles.colExtra}>{r.location}</td>}
                 <td className={`${styles.colExtra} ${styles.colCategory}`}>{r.category}</td>
                 <td className={`${styles.colPriority} ${r.priority === 'High' ? styles.high : ''}`}>{r.priority}</td>
                 <td className={styles.colAssigned}>{r.assignedTo
                   ? <span className={styles.person}><Avatar name={r.assignedTo.name} small />{r.assignedTo.name}</span>
-                  : <span className={styles.muted}>Nobody yet</span>}</td>
+                  : <span className={styles.muted}>Unassigned</span>}</td>
                 <td><Status value={r.status} /></td>
                 <td className={styles.colUpdated}>{timeAgo(r.modified)}</td>
               </tr>
@@ -233,24 +267,24 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
 
   const renderMain = (): React.ReactElement => {
     if (page === 'reports') {
-      return <Reports key={team} service={service} team={team} />;
+      return <Reports key={`${team} ${site}`} service={service} team={team} site={site} siteFilter={siteFilter} />;
     }
-    if (page === 'log' && data && settings) {
+    if (page === 'log' && sites.length > 0 && settings) {
       return (
-        <LogRequest key={team} service={service} team={settings.teams[team]} choices={data.choices} onCancel={() => go({})}
+        <LogRequest key={team} service={service} team={settings.teams[team]} sites={sites} site={site} onCancel={() => go({})}
           onLogged={id => { refresh().catch(() => undefined); go({ view: 'All open' }); setMessage(`Request #${id} has been logged.`); }} />
       );
     }
     if (openId !== undefined) {
       if (open && data && settings) {
         return (
-          <RequestView key={open.id} service={service} request={open} isUnread={isUnread(open)} onRead={onRead} data={data} myId={myId} settings={settings} backLabel={view}
+          <RequestView key={openId} service={service} request={open} isUnread={isUnread(open)} onRead={onRead} data={data} myId={myId} settings={settings} backLabel={view}
             onBack={() => go({})} onChanged={refresh}
             onPassedOn={text => { refresh().catch(() => undefined); go({}); setMessage(text); }} />
         );
       }
       return (queue && resolved) || failed
-        ? <p className={styles.empty}>Request #{openId} wasn’t found. <button type="button" className={styles.linkButton} onClick={() => go({})}>Back to the list</button></p>
+        ? <p className={styles.empty}>Request #{openId.split('-').pop()} wasn’t found. <button type="button" className={styles.linkButton} onClick={() => go({})}>Back to the list</button></p>
         : <Spinner label="Loading…" />;
     }
     return renderQueue();
@@ -268,7 +302,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
       {VIEWS.map(name => (
         <button type="button" key={name} className={styles.navItem} aria-current={page === 'queue' && view === name ? 'page' : undefined} onClick={() => go({ view: name })}>
           {name}
-          {name !== RESOLVED && queue && <span className={styles.navCount}>{queue.filter(r => inView(r, name, myId)).length}</span>}
+          {name !== RESOLVED && queue && <span className={styles.navCount}>{queue.filter(r => inView(r, name, myId) && (site === undefined || r.site === site)).length}</span>}
         </button>
       ))}
       <hr />
@@ -292,7 +326,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
                 <input type="search" placeholder="Search requests" aria-label="Search requests" value={search}
                   onChange={event => { setSearch(event.target.value); if (page !== 'queue' || openId !== undefined) { go({}); } }} />
               </label>
-              <PrimaryButton text="Log a request" disabled={!data} onClick={() => go({ page: 'log' })} />
+              <PrimaryButton text="Log a request" disabled={!sites.length} onClick={() => go({ page: 'log' })} />
             </>
           )}
           <button type="button" className={styles.iconButton} onClick={hub.toggleDark}
@@ -321,7 +355,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
           </div>
         )}
         <footer className={styles.footer}>
-          Version {version}. Developed by <a href="https://www.farnworth.org.uk" target="_blank" rel="noopener noreferrer">Zak Farnworth</a>
+          {CHANNEL} version {version}. Developed by <a href="https://www.farnworth.org.uk" target="_blank" rel="noopener noreferrer">Zak Farnworth</a>
         </footer>
       </div>
     </ThemeProvider>

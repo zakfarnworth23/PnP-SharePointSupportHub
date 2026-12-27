@@ -1,0 +1,5 @@
+More than one site: filter by site, and staff only see the sites they have access to
+Replies come from the team’s address, if your account is allowed to send as it
+Emails have a new design with your logo, and you can edit them in a SharePoint list
+Nobody yet is now Unassigned
+The bottom of the page says whether it is Stage or Prod

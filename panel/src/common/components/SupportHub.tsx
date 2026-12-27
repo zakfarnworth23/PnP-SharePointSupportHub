@@ -8,6 +8,7 @@ import { CustomisePage } from './CustomisePage';
 import { RequestForm } from './RequestForm';
 import { MyIncidents } from './MyIncidents';
 import { useHub, type IHubState } from './useHub';
+import { CHANNEL } from '../channel';
 import type { IHubSettings, ISupportHubService, TeamKey } from '../services/ISupportHubService';
 
 export interface ISupportHubProps {
@@ -19,6 +20,8 @@ export interface ISupportHubProps {
 
 interface IHubContentProps extends ISupportHubProps {
   hub: IHubState;
+  /** A request to open at, from a link in an email. */
+  openRequest?: string;
   /** Set when shown in the side panel; adds a close button to the header. */
   onClose?: () => void;
 }
@@ -44,9 +47,9 @@ const HubButton: React.FC<IHubButtonProps> = ({ icon, label, hint, count = 0, di
   </button>
 );
 
-export const HubContent: React.FC<IHubContentProps> = ({ service, userName, userEmail, version, hub, onClose }) => {
+export const HubContent: React.FC<IHubContentProps> = ({ service, userName, userEmail, version, hub, openRequest, onClose }) => {
   const { settings, settingsFailed, theme, unread } = hub;
-  const [page, setPage] = React.useState<'home' | 'myIncidents' | 'customise' | TeamKey>('home');
+  const [page, setPage] = React.useState<'home' | 'myIncidents' | 'customise' | TeamKey>(openRequest ? 'myIncidents' : 'home');
   const [canCustomise, setCanCustomise] = React.useState(false);
 
   React.useEffect(() => {
@@ -56,7 +59,7 @@ export const HubContent: React.FC<IHubContentProps> = ({ service, userName, user
   }, [service]);
 
   const renderTeamButton = (all: IHubSettings, team: TeamKey, icon: IconName): React.ReactElement => {
-    const ready: boolean = !!all.teamEmails[team];
+    const ready: boolean = all.sites.some(site => !!site.teamEmails[team]);
     return (
       <HubButton icon={icon} label={all.teams[team].name} disabled={!ready} onClick={() => setPage(team)}
         hint={ready ? all.teams[team].description : 'The email address hasn’t been set yet'} />
@@ -112,11 +115,11 @@ export const HubContent: React.FC<IHubContentProps> = ({ service, userName, user
         {settings && page === 'home' && renderHome(settings)}
         {settings && (page === 'it' || page === 'siteTeam') && (
           <RequestForm service={service} userName={userName} userEmail={userEmail} team={settings.teams[page]}
-            teamEmail={settings.teamEmails[page]} websiteUrl={page === 'siteTeam' ? settings.siteTeamUrl : undefined}
+            manySites={settings.sites.length > 1} websiteUrl={page === 'siteTeam' ? settings.siteTeamUrl : undefined}
             requestsLabel={settings.requestsLabel} trackRequests={settings.trackRequests} onBack={() => setPage('home')} />
         )}
         {settings && page === 'myIncidents' && (
-          <MyIncidents service={service} settings={settings} userEmail={userEmail} unread={unread} onSeen={hub.onSeen}
+          <MyIncidents service={service} settings={settings} userEmail={userEmail} unread={unread} onSeen={hub.onSeen} openRequest={openRequest}
             onBack={() => setPage('home')} />
         )}
         {settings && page === 'customise' && (
@@ -126,7 +129,7 @@ export const HubContent: React.FC<IHubContentProps> = ({ service, userName, user
       </main>
 
       <footer className={styles.footer}>
-        <div>Version {version}</div>
+        <div>{CHANNEL} version {version}</div>
         <div>Developed by <a href="https://www.farnworth.org.uk" target="_blank" rel="noopener noreferrer">Zak Farnworth</a></div>
       </footer>
     </div>

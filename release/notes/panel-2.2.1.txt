@@ -1,5 +1,0 @@
-Your requests and replies now refresh by themselves
-Current is now Open, and only shows open requests
-History times are correct whatever time zone the site is set to
-You can close your own requests
-Updating also makes the Power Automate flows for your sites, ready to import

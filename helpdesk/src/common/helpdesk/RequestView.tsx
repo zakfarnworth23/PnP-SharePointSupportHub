@@ -8,7 +8,7 @@ import styles from './Helpdesk.module.scss';
 import { Icon } from '../components/Icons';
 import { usePolling } from '../components/usePolling';
 import { formatSize, MAX_TOTAL_BYTES, readAttachment, totalSize, type IAttachment } from '../services/attachments';
-import { isAudioVisual, PRIORITIES, RESOLVED, type IHubSettings, type TeamKey } from '../services/ISupportHubService';
+import { isAudioVisual, PRIORITIES, RESOLVED, siteName, type IHubSettings, type TeamKey } from '../services/ISupportHubService';
 import type { IDeskChanges, IDeskRequest, IFileLink, IHelpdeskService, IThreadEntry } from '../services/HelpdeskService';
 import type { ITeamData } from './Helpdesk';
 import { findMentions, MentionField, MentionText } from './MentionField';
@@ -59,6 +59,8 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
   const team = settings.teams[request.team];
   const otherKey: TeamKey = request.team === 'it' ? 'siteTeam' : 'it';
   const other = settings.teams[otherKey];
+  const otherEmail: string | undefined = settings.sites.filter(site => site.key === request.site)[0]?.teamEmails[otherKey];
+  const place: string = siteName(settings, request.site);
   const firstName: string = request.reporter.name.split(' ')[0];
 
   const load = React.useCallback(async (): Promise<void> => {
@@ -100,18 +102,15 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
   };
 
   const change = async (changes: IDeskChanges, files: IAttachment[] = []): Promise<boolean> => run(async () => {
-    const problem: string | undefined = await service.applyChanges(request, changes, files);
-    if (problem) {
-      setWarning(`That was saved, but an email about it couldn’t be sent. ${problem}`);
-    }
+    setWarning(await service.applyChanges(request, changes, files) || '');
   }, 'That couldn’t be saved. Try again.');
 
   /** Emails anyone named with @, after the reply or note itself has been saved. */
   const tellMentioned = async (text: string, isNote: boolean): Promise<void> => {
     const people = findMentions(text, data.staff);
-    const problem: string | undefined = people.length ? await service.emailMentions(request, text, people, isNote) : undefined;
-    if (problem) {
-      setWarning(`That was saved, but someone you mentioned couldn’t be emailed. ${problem}`);
+    const message: string | undefined = people.length ? await service.emailMentions(request, text, people, isNote) : undefined;
+    if (message) {
+      setWarning(message);
     }
   };
 
@@ -165,7 +164,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
     setBusy(true);
     setError('');
     try {
-      const id: number = await service.passOn(request, otherKey, settings.teamEmails[otherKey]);
+      const id: number = await service.passOn(request, otherKey);
       onPassedOn(`Request #${request.id} is now ${other.name} #${id}. ${request.reporter.name} has been told.`);
     } catch {
       setError(`The request couldn’t be passed to ${other.sentenceName}. Try again.`);
@@ -182,7 +181,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
       <div className={styles.conversation}>
         <button type="button" className={styles.back} onClick={onBack}><Icon name="back" size={16} /> {backLabel}</button>
         <h2>{request.subject}</h2>
-        <p className={styles.muted}>#{request.id} from {request.reporter.name}, {request.location}</p>
+        <p className={styles.muted}>#{request.id} from {request.reporter.name}, {place && `${place}, `}{request.location}</p>
 
         <ol className={styles.messages} aria-live="polite">
           <li>
@@ -270,7 +269,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
         <Dropdown label="Status" options={toOptions(withCurrent(data.statuses, request.status))} selectedKey={request.status} disabled={busy}
           onRenderCaretDown={renderCaret} onChange={(_, option) => { if (option && option.text !== request.status) { change({ status: option.text }).catch(() => undefined); } }} />
         <Dropdown label="Assigned to" disabled={busy} selectedKey={request.assignedTo ? request.assignedTo.id : NOBODY} onRenderCaretDown={renderCaret}
-          options={[{ key: NOBODY as string | number, text: 'Nobody yet' }]
+          options={[{ key: NOBODY as string | number, text: 'Unassigned' }]
             .concat(data.staff.map(s => ({ key: s.id, text: s.name })))
             .concat(request.assignedTo && !data.staff.some(s => s.id === request.assignedTo!.id) ? [{ key: request.assignedTo.id, text: request.assignedTo.name }] : [])}
           onChange={(_, option) => { if (option) { change({ assignedTo: data.staff.filter(s => s.id === option.key)[0] || null }).catch(() => undefined); } }} />
@@ -285,6 +284,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
         <hr />
         <dl>
           <dt>From</dt><dd>{request.reporter.name}<br /><a href={`mailto:${request.reporter.email}`}>{request.reporter.email}</a></dd>
+          {place && <><dt>Site</dt><dd>{place}</dd></>}
           <dt>Location</dt><dd>{request.location}</dd>
           <dt>Sent</dt><dd>{formatDate(request.created)}</dd>
         </dl>
@@ -296,7 +296,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
             </ul>
           </>
         )}
-        {request.status !== RESOLVED && settings.teamEmails[otherKey] && (
+        {request.status !== RESOLVED && otherEmail && (
           <DefaultButton text={`Pass to ${other.name}`} disabled={busy} onClick={() => setConfirmPass(true)} />
         )}
       </aside>

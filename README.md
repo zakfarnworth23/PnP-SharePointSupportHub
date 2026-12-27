@@ -45,6 +45,22 @@ Downloads are checked against the SHA-256 in `latest.json`. Answers are kept for
 
 The installers run as a Global Administrator, so anyone who can push to this repository, or change its Vercel project, can run code as one. Keep two-factor sign-in on for both, and protect `prod`.
 
+## Sites
+
+A site is a place, such as a school or an office. `Support Hub Sites` on the Support Hub site has a row for each. The first one uses the original lists. Every other site has its own copy of each list, with the site at the end of its address (`Lists/SupportHubRequests-hillside`) and nothing inherited, so SharePoint enforces who can use it:
+
+| Group | Can |
+| --- | --- |
+| `Hillside Requesters` | Send requests to both teams, and see their own |
+| `IT Support Staff - Hillside` | Manage that site's IT requests |
+| `Site Team Staff - Hillside` | Manage that site's Site Team requests |
+
+The installer makes them and then fills in `SetUpAs`, which is when the apps start to show the site. Request numbers start again in each list. If the teams are on different SharePoint sites, the requesters group is on both.
+
+## Emails
+
+`panel/installer/Files/emails.json` has the wording and layout. The installer uses it to fill `Support Hub Emails`, and `node release/emails.mjs` copies it into both apps, for rows that are missing. Run that after changing it. The Power Automate flows have their own plain wording.
+
 ## Build it yourself
 
 Node 22 is needed.

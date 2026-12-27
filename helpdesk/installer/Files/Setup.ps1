@@ -5,17 +5,17 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $helpdeskId = 'e2a96f41-0c5d-4b7e-9d38-71b6c0f4a2d5'
 
-function Add-ReplyFlow([string] $Team, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox) {
+function Add-ReplyFlow([string] $Team, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox, $Site) {
   $kind = if ($shared) { 'shared' } else { 'own' }
-  Set-FlowPackage "$($Team -replace ' ', '-')-Email-Replies-$kind.zip" "$Team - receive replies.zip" $SiteUrl $ListUrl $Mailbox
+  Set-FlowPackage $Team "$($Team -replace ' ', '-')-Email-Replies-$kind.zip" 'receive replies' $SiteUrl $ListUrl $Mailbox $Site
 }
 
-# Adds what the Helpdesk needs to one team's list, and its private notes list. Existing requests are not changed.
-function Add-HelpdeskParts([string] $Team, [string] $ListUrl, [string] $NotesUrl) {
-  $list = Find-List $ListUrl
+# Adds what the Helpdesk needs to one team's list for one site, and its private notes list. Existing requests are not changed.
+function Add-HelpdeskParts([string] $Team, [string] $ListUrl, [string] $NotesUrl, $Site) {
+  $list = Find-List "$ListUrl$($Site.Path)"
   if (-not $list) { throw "The $Team list was not found. Set up the Support Hub panel first." }
   $listId = "$($list.Id)"
-  Write-Host "  Getting the $Team list ready. This can take a minute..."
+  Write-Host "  Getting the $Team list$(if ($Site.Key) { " for $($Site.Name)" }) ready. This can take a minute..."
   $columns = @(Get-PnPField -List $listId | ForEach-Object InternalName)
   foreach ($name in 'NewReply', 'NewForUser', 'OnBehalfOf') {
     if ($columns -notcontains $name) { Add-PnPField -List $listId -DisplayName $name -InternalName $name -Type Text | Out-Null }
@@ -37,12 +37,12 @@ function Add-HelpdeskParts([string] $Team, [string] $ListUrl, [string] $NotesUrl
   }
   Set-PnPField -List $listId -Identity 'Status' -Values @{ Indexed = $true } | Out-Null
 
-  $staff = "$Team Staff"
+  $staff = "$Team Staff$($Site.Label)"
   if (-not (Get-PnPGroup | Where-Object Title -eq $staff)) { New-PnPGroup -Title $staff | Out-Null }
   Set-PnPListPermission -Identity $listId -Group $staff -AddRole 'Full Control'
 
   # Private notes: only this team and the site's owners. The permissions are set before anything can be written.
-  $notesId = Get-OrAddList "$Team Notes" $NotesUrl
+  $notesId = Get-OrAddList "$Team Notes$($Site.Label)" "$NotesUrl$($Site.Path)"
   Set-PnPList -Identity $notesId -BreakRoleInheritance -DisableCommenting $true | Out-Null
   Set-PnPListPermission -Identity $notesId -Group (Get-PnPGroup -AssociatedOwnerGroup).Id -AddRole 'Full Control'
   Set-PnPListPermission -Identity $notesId -Group $staff -AddRole 'Contribute'
@@ -125,12 +125,18 @@ try {
   Get-PnPListItem -List $settingsList | ForEach-Object { $current[$_['Title']] = "$($_['SettingValue'])" }
   $itUrl = if ($current['ITSiteUrl']) { $current['ITSiteUrl'].TrimEnd('/') } else { $hubUrl }
   $siteTeamUrl = if ($current['SiteTeamSiteUrl']) { $current['SiteTeamSiteUrl'].TrimEnd('/') } else { $hubUrl }
+  $sites = @(Get-Sites | Where-Object SetUpAs)
+  $sites | Where-Object SetUpAs -eq 'Main' | ForEach-Object { $_.Others = @($sites | Where-Object Key | ForEach-Object Name) }
   Connect-Site $itUrl
-  Add-HelpdeskParts 'IT Support' 'Lists/SupportHubRequests' 'Lists/ITSupportNotes'
-  Add-ReplyFlow 'IT Support' $itUrl 'Lists/SupportHubRequests' $current['ITSupportEmail']
+  foreach ($site in $sites) {
+    Add-HelpdeskParts 'IT Support' 'Lists/SupportHubRequests' 'Lists/ITSupportNotes' $site
+    Add-ReplyFlow 'IT Support' $itUrl 'Lists/SupportHubRequests' $(if ($site.ITEmail) { $site.ITEmail } else { $current['ITSupportEmail'] }) $site
+  }
   Connect-Site $siteTeamUrl
-  Add-HelpdeskParts 'Site Team' 'Lists/SiteTeamRequests' 'Lists/SiteTeamNotes'
-  Add-ReplyFlow 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $current['SiteTeamEmail']
+  foreach ($site in $sites) {
+    Add-HelpdeskParts 'Site Team' 'Lists/SiteTeamRequests' 'Lists/SiteTeamNotes' $site
+    Add-ReplyFlow 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $(if ($site.SiteTeamEmail) { $site.SiteTeamEmail } else { $current['SiteTeamEmail'] }) $site
+  }
 
   Write-Step 'Step 3 of 5: Uploading the Helpdesk app'
   Publish-App 'support-hub-helpdesk.sppkg'

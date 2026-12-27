@@ -1,18 +1,25 @@
 import { SPHttpClient, type SPHttpClientResponse, type MSGraphClientFactory } from '@microsoft/sp-http';
 import type { IAttachment } from './attachments';
-import { isColour } from '../theme';
-import { readStored, store } from './unread';
+import { createHubTheme, isColour } from '../theme';
+import { buildEmail, isTurnedOn, LOGO_ID, type EmailKey, type IEmailContent, type IEmailRow } from './emails';
+import { loadLogo, type IEmailLogo } from './logo';
+import { readStored, requestKey, store } from './unread';
 import {
   DEFAULT_EQUIPMENT,
   DEFAULT_SETTINGS,
   IN_PROGRESS,
   isAudioVisual,
+  ONLY_SITE,
+  OPEN_REQUEST,
   RESOLVED,
+  siteName,
   TEAMS,
   WAITING,
   type IFormChoices,
   type IHubSettings,
+  type IRequestRef,
   type ISavedRequest,
+  type ISite,
   type ISupportHubService,
   type ISupportRequest,
   type ITeam,
@@ -24,7 +31,45 @@ import {
 export const DEFAULT_SITE_URL: string = '/sites/SupportHub';
 
 const SETTINGS_LIST: string = 'Support Hub Settings';
+const SITES_PATH: string = 'Lists/SupportHubSites';
+const EMAILS_PATH: string = 'Lists/SupportHubEmails';
 const SETTINGS_CACHE_MS: number = 5 * 60 * 1000;
+const ACCESS_CACHE_MS: number = 10 * 60 * 1000;
+/** What the installer puts in the first site's row. */
+const FIRST_SITE: string = 'Main';
+export const CAN_VIEW: number = 0x1;
+const CAN_ADD: number = 0x2;
+
+export interface ISiteRow {
+  Id: number;
+  Title?: string;
+  /** Filled in by the installer once the site's lists are ready. */
+  SetUpAs?: string;
+  InUse?: string;
+  ITSupportEmail?: string;
+  SiteTeamEmail?: string;
+  SendFrom?: string;
+}
+
+/** The end of the addresses of a site's lists. The installer works it out in the same way. */
+export const siteKey = (setUpAs: string): string => setUpAs.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/** Turns the rows of the Support Hub Sites list into the sites that are ready to use. */
+export function readSites(rows: ISiteRow[], mainEmails: Record<TeamKey, string>): ISite[] {
+  const isNo = (value: string | undefined): boolean => (value || '').trim().toLowerCase() === 'no';
+  const sites: ISite[] = rows
+    .filter(row => row.SetUpAs?.trim() && row.Title?.trim() && !isNo(row.InUse))
+    .sort((a, b) => Number(b.SetUpAs === FIRST_SITE) - Number(a.SetUpAs === FIRST_SITE) || a.Id - b.Id)
+    .map(row => ({
+      key: row.SetUpAs === FIRST_SITE ? '' : siteKey(row.SetUpAs!),
+      name: row.Title!.trim(),
+      setUpAs: row.SetUpAs!.trim(),
+      // A site without its own address uses the main one.
+      teamEmails: { it: row.ITSupportEmail?.trim() || mainEmails.it, siteTeam: row.SiteTeamEmail?.trim() || mainEmails.siteTeam },
+      sendFromTeam: (row.SendFrom || '').trim().toLowerCase() !== 'staff member'
+    }));
+  return sites.length ? sites : [{ ...ONLY_SITE, teamEmails: mainEmails }];
+}
 
 interface ISettingRow {
   Id: number;
@@ -36,7 +81,7 @@ interface ISettingRow {
 export interface IServiceContext {
   spHttpClient: SPHttpClient;
   msGraphClientFactory: MSGraphClientFactory;
-  pageContext: { web: { absoluteUrl: string } };
+  pageContext: { web: { absoluteUrl: string }; user?: { displayName: string } };
 }
 
 /** Returns the URL only if it is https, so a bad setting can't become a javascript: link. */
@@ -92,9 +137,6 @@ export function correctVersionDates(versions: IItemVersion[], item: { Created: s
 }
 
 export const byReporter = (version: IItemVersion): boolean => version.Editor?.LookupId === version.Author?.LookupId;
-
-/** Line at the top of emails to the person, so that the quoted email under their reply can be cut off. */
-export const REPLY_ABOVE: string = '--- Reply above this line ---';
 
 /** Leaves only what someone typed in an email, without the emails quoted underneath it. */
 export function cleanEmail(raw: string): string {
@@ -161,23 +203,10 @@ function toBytes(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export function emailBody(request: ISupportRequest, link?: string): string {
-  const lines: string[] = [
-    `Name: ${request.name} (${request.email})`,
-    `Classroom / office / location: ${request.location}`,
-    `Category: ${request.category}`
-  ];
-  if (isAudioVisual(request.category)) {
-    lines.push(`Audio visual equipment: ${request.equipment}`);
-  }
-  lines.push(`Priority: ${request.priority}`, `Subject: ${request.subject}`, '', 'What’s the problem?', request.description);
-  if (request.attachments.length) {
-    lines.push('', `Attachments: ${request.attachments.map(a => a.name).join(', ')}`);
-  }
-  if (link) {
-    lines.push('', `Open the request: ${link}`);
-  }
-  return lines.join('\n');
+/** True if Microsoft 365 said no, for example because the user can't send as the team's address. */
+export function wasRefused(error: unknown): boolean {
+  const { statusCode, code, message } = (error || {}) as { statusCode?: number; code?: string; message?: string };
+  return statusCode === 401 || statusCode === 403 || /SendAs|SendOnBehalf|AccessDenied|consent|AADSTS65001/i.test(`${code || ''} ${message || ''}`);
 }
 
 /** Why Microsoft 365 wouldn't send an email, for the person who tried. */
@@ -187,7 +216,7 @@ export function explainMailError(error: unknown): string {
   if (/mailbox/i.test(text)) {
     return 'Your account doesn’t have a mailbox to send from.';
   }
-  if (statusCode === 401 || statusCode === 403 || /AADSTS65001|consent|AccessDenied/i.test(text)) {
+  if (wasRefused({ statusCode, code, message })) {
     return 'Sending email hasn’t been approved yet. An administrator needs to approve Mail.Send, then reopen this page.';
   }
   return `Microsoft 365 said: ${message || code || 'nothing about why'}`;
@@ -207,7 +236,11 @@ export class SupportHubService implements ISupportHubService {
   /** Empty until the Helpdesk page has been set up. */
   protected _helpdeskUrl: string = '';
   private readonly _myIds: Record<string, Promise<number>> = {};
-  protected _teamEmails: Record<TeamKey, string> = { it: '', siteTeam: '' };
+  protected _sites: ISite[] = [ONLY_SITE];
+  private _brand: { logoUrl: string; organisation: string; accent: string } = { logoUrl: '', organisation: DEFAULT_SETTINGS.organisationName, accent: '' };
+  private _logo: { url: string; loading: Promise<IEmailLogo | undefined> } | undefined;
+  private _emails: { at: number; loading: Promise<IEmailRow[]> } | undefined;
+  private readonly _access: Record<string, { at: number; low: Promise<number> }> = {};
 
   public constructor(protected readonly _context: IServiceContext, siteUrl?: string) {
     this._siteUrl = new URL(siteUrl || DEFAULT_SITE_URL, _context.pageContext.web.absoluteUrl).href.replace(/\/+$/, '');
@@ -215,10 +248,14 @@ export class SupportHubService implements ISupportHubService {
   }
 
   public async getSettings(useCache: boolean = false): Promise<IHubSettings> {
-    const cacheKey: string = `support-hub-settings:${this._siteUrl}`;
-    const cached = useCache ? readStored<{ at: number; rows: ISettingRow[] }>(() => sessionStorage, cacheKey) : undefined;
-    const rows: ISettingRow[] = cached && Date.now() - cached.at < SETTINGS_CACHE_MS ? cached.rows : await this._getSettingRows();
-    store(() => sessionStorage, cacheKey, rows === cached?.rows ? cached : { at: Date.now(), rows });
+    const cacheKey: string = `support-hub-settings-2:${this._siteUrl}`;
+    let saved = useCache ? readStored<{ at: number; rows: ISettingRow[]; sites: ISiteRow[] }>(() => sessionStorage, cacheKey) : undefined;
+    if (!saved || Date.now() - saved.at >= SETTINGS_CACHE_MS) {
+      const [settingRows, siteRows] = await Promise.all([this._getSettingRows(), this._getSiteRows()]);
+      saved = { at: Date.now(), rows: settingRows, sites: siteRows };
+      store(() => sessionStorage, cacheKey, saved);
+    }
+    const { rows } = saved;
 
     const values: Map<string, string> = new Map();
     rows.forEach(row => values.set(row.Title, (row.SettingValue || '').trim()));
@@ -241,16 +278,23 @@ export class SupportHubService implements ISupportHubService {
 
     this._helpdeskUrl = httpsUrl(values.get('HelpdeskUrl') || '', this._siteUrl);
 
-    this._teamEmails = { it: text('ITSupportEmail', ''), siteTeam: text('SiteTeamEmail', '') };
+    const teamEmails: Record<TeamKey, string> = { it: text('ITSupportEmail', ''), siteTeam: text('SiteTeamEmail', '') };
+    this._sites = readSites(saved.sites, teamEmails);
 
     const appearance: string = text('Appearance', DEFAULT_SETTINGS.appearance);
-    return {
+    this._brand = {
       logoUrl: httpsUrl(values.get('LogoUrl') || '', this._siteUrl),
-      organisationName: text('OrganisationName', DEFAULT_SETTINGS.organisationName),
-      teamEmails: this._teamEmails,
+      organisation: text('OrganisationName', DEFAULT_SETTINGS.organisationName),
+      accent: isColour(values.get('AccentColour')) ? values.get('AccentColour')! : ''
+    };
+    return {
+      sites: this._sites,
+      logoUrl: this._brand.logoUrl,
+      organisationName: this._brand.organisation,
+      teamEmails,
       siteTeamUrl: httpsUrl(values.get('SiteTeamUrl') || ''),
       trackRequests: text('TrackRequests', '').toLowerCase() !== 'no',
-      accentColour: isColour(values.get('AccentColour')) ? values.get('AccentColour')! : '',
+      accentColour: this._brand.accent,
       appearance: appearance === 'Light' || appearance === 'Dark' ? appearance : 'Auto',
       tabText: text('TabText', DEFAULT_SETTINGS.tabText),
       welcomeTitle: text('WelcomeTitle', DEFAULT_SETTINGS.welcomeTitle),
@@ -316,11 +360,19 @@ export class SupportHubService implements ISupportHubService {
     return `${this._teamSites[team]}/${TEAMS[team].listPath}`;
   }
 
-  public async getFormChoices(team: TeamKey): Promise<IFormChoices> {
+  public getHubListUrl(list: 'sites' | 'emails'): string {
+    return `${this._siteUrl}/${list === 'sites' ? SITES_PATH : EMAILS_PATH}`;
+  }
+
+  public async getMySites(team: TeamKey): Promise<ISite[]> {
+    return this._sitesWith(team, CAN_ADD);
+  }
+
+  public async getFormChoices(team: TeamKey, site: string = ''): Promise<IFormChoices> {
     const choices: Map<string, string[]> = new Map();
     try {
       const data = await this._get<{ value: { InternalName: string; Choices?: string[] }[] }>(
-        `${this._teamListUrl(team)}/fields?$filter=InternalName eq 'Category' or InternalName eq 'Equipment'`
+        `${this._teamListUrl(team, site)}/fields?$filter=InternalName eq 'Category' or InternalName eq 'Equipment'`
       );
       data.value.forEach(field => choices.set(field.InternalName, field.Choices || []));
     } catch {
@@ -333,22 +385,28 @@ export class SupportHubService implements ISupportHubService {
     };
   }
 
-  public async sendSupportRequest(team: TeamKey, request: ISupportRequest, to: string, savedId?: number): Promise<void> {
-    await this._sendMail(to, {
-      subject: `[${this._teams[team].name}${savedId === undefined ? '' : ` #${savedId}`}] ${request.subject} - ${request.location}`,
-      // Plain text, so nothing the user types can be read as HTML.
-      body: { contentType: 'Text', content: emailBody(request, savedId === undefined ? undefined : this._requestLink(team, savedId)) },
-      attachments: request.attachments.map(a => ({
-        '@odata.type': '#microsoft.graph.fileAttachment',
-        name: a.name,
-        contentType: a.contentType,
-        contentBytes: a.content
-      }))
-    });
+  public async sendSupportRequest(team: TeamKey, request: ISupportRequest, savedId?: number): Promise<boolean> {
+    // If the request isn't in a list, this email is the only record of it, so it can't be turned off.
+    return this._email('New request', { team, site: request.site }, this._address(team, request.site), {
+      audience: 'team',
+      id: savedId,
+      title: request.subject,
+      words: { who: request.name },
+      quote: { by: request.name, at: this._now(), text: request.description },
+      details: {
+        From: `${request.name} (${request.email})`,
+        Location: request.location,
+        Category: isAudioVisual(request.category) ? `${request.category}, ${request.equipment}` : request.category,
+        Priority: request.priority,
+        Attachments: request.attachments.map(a => a.name).join(', ')
+      },
+      link: savedId === undefined ? '' : this._requestLink({ team, site: request.site, id: savedId })
+    }, { attachments: request.attachments, always: savedId === undefined }).then(result => result.sent);
   }
 
   public async saveRequest(team: TeamKey, request: ISupportRequest): Promise<ISavedRequest> {
-    const { Id: id } = await this._addItem(team, {
+    const { site } = request;
+    const { Id: id } = await this._addItem(team, site, {
       Title: request.subject,
       Location: request.location,
       Category: request.category,
@@ -358,14 +416,20 @@ export class SupportHubService implements ISupportHubService {
       Description: request.description
     });
 
-    return { id, attachmentsSaved: await this._uploadAttachments(team, id, request.attachments) };
+    return { id, attachmentsSaved: await this._uploadAttachments({ team, site, id }, request.attachments) };
   }
 
   public async getMyRequests(team: TeamKey): Promise<ITrackedRequest[]> {
+    const sites: ISite[] = await this._sitesWith(team, CAN_VIEW);
+    const lists: ITrackedRequest[][] = await Promise.all(sites.map(site => this._getMyRequestsAt(team, site.key)));
+    return lists.reduce((all, list) => all.concat(list), []);
+  }
+
+  private async _getMyRequestsAt(team: TeamKey, site: string): Promise<ITrackedRequest[]> {
     // User IDs differ between sites, so look it up on the team's own site.
     const me = await this._getMyId(this._teamSites[team]);
     const load = (extra: string): Promise<{ value: Record<string, string | number | null>[] }> => this._get(
-      `${this._teamListUrl(team)}/items` +
+      `${this._teamListUrl(team, site)}/items` +
       `?$select=Id,Title,Status,Created,Modified,EditorId,Location,Category,Description${team === 'it' ? ',Equipment' : ''}${extra}` +
       `&$filter=AuthorId eq ${me}&$orderby=Id desc&$top=500`
     );
@@ -374,6 +438,7 @@ export class SupportHubService implements ISupportHubService {
     const text = (value: string | number | null): string => value ? String(value) : '';
     return data.value.map(item => ({
       team,
+      site,
       id: Number(item.Id),
       subject: text(item.Title),
       status: text(item.Status) || 'New',
@@ -409,7 +474,7 @@ export class SupportHubService implements ISupportHubService {
   }
 
   public async addUpdate(request: ITrackedRequest, text: string): Promise<void> {
-    const url: string = this._itemUrl(request.team, request.id);
+    const url: string = this._itemUrl(request);
     const fields: Record<string, string> = { Updates: text };
     if (request.status === WAITING) {
       fields.Status = IN_PROGRESS;
@@ -424,11 +489,11 @@ export class SupportHubService implements ISupportHubService {
   }
 
   public async clearNew(request: ITrackedRequest): Promise<void> {
-    await this._merge(this._itemUrl(request.team, request.id), { NewForUser: '' });
+    await this._merge(this._itemUrl(request), { NewForUser: '' });
   }
 
   public async closeRequest(request: ITrackedRequest, reason: string): Promise<void> {
-    const url: string = this._itemUrl(request.team, request.id);
+    const url: string = this._itemUrl(request);
     const fields: Record<string, string> = {
       Status: RESOLVED,
       Updates: reason || 'I’ve closed this request.',
@@ -443,25 +508,28 @@ export class SupportHubService implements ISupportHubService {
     }
   }
 
-  public async emailUpdate(request: ITrackedRequest, text: string, to: string, closed: boolean = false): Promise<void> {
-    await this._sendMail(to, {
-      subject: `[${this._teams[request.team].name} #${request.id}] ${closed ? 'Closed' : 'Update'}: ${request.subject}`,
-      body: {
-        contentType: 'Text',
-        content: `${text}\n\nStatus: ${closed ? RESOLVED : request.status}\nLocation: ${request.location}\n\nOpen the request: ${this._requestLink(request.team, request.id)}`
-      }
+  public async emailUpdate(request: ITrackedRequest, text: string, closed: boolean = false): Promise<void> {
+    const who: string = this._userName();
+    await this._email(closed ? 'Person closed it' : 'Person replied', request, this._address(request.team, request.site), {
+      audience: 'team',
+      id: request.id,
+      title: request.subject,
+      words: { who },
+      quote: { by: who, at: this._now(), text },
+      details: { Status: closed ? RESOLVED : request.status, Location: request.location },
+      link: this._requestLink(request)
     });
   }
 
   /** Returns false if any of them couldn't be added. */
-  protected async _uploadAttachments(team: TeamKey, id: number, attachments: IAttachment[]): Promise<boolean> {
+  protected async _uploadAttachments(ref: IRequestRef, attachments: IAttachment[]): Promise<boolean> {
     // One at a time: SharePoint rejects parallel uploads to the same item.
     const names: string[] = attachmentNames(attachments.map(a => a.name));
     let saved: boolean = true;
     for (let i: number = 0; i < names.length; i++) {
       try {
         const response: SPHttpClientResponse = await this._context.spHttpClient.post(
-          `${this._itemUrl(team, id)}/AttachmentFiles/add(FileName='${encodeURIComponent(names[i])}')`,
+          `${this._itemUrl(ref)}/AttachmentFiles/add(FileName='${encodeURIComponent(names[i])}')`,
           SPHttpClient.configurations.v1,
           { body: toBytes(attachments[i].content) }
         );
@@ -478,6 +546,55 @@ export class SupportHubService implements ISupportHubService {
       `${this._listUrl(this._siteUrl, SETTINGS_LIST)}/items?$select=Id,Title,SettingValue&$top=100`
     );
     return data.value;
+  }
+
+  /** Hubs set up by an earlier version don't have this list yet. Any other problem must not look like having one site. */
+  private async _getSiteRows(): Promise<ISiteRow[]> {
+    const response: SPHttpClientResponse = await this._context.spHttpClient.get(
+      `${this._listByPath(this._siteUrl, SITES_PATH)}/items?$select=Id,Title,SetUpAs,InUse,ITSupportEmail,SiteTeamEmail,SendFrom&$top=200`,
+      SPHttpClient.configurations.v1
+    );
+    return response.status === 404 ? [] : (await this._read<{ value: ISiteRow[] }>(response)).value || [];
+  }
+
+  private _getEmailRows(): Promise<IEmailRow[]> {
+    if (!this._emails || Date.now() - this._emails.at > SETTINGS_CACHE_MS) {
+      const loading: Promise<IEmailRow[]> = this._get<{ value: IEmailRow[] }>(
+        `${this._listByPath(this._siteUrl, EMAILS_PATH)}/items?$select=Title,SendIt,EmailSubject,Heading,Message,ButtonText,Footer,LayoutHtml&$top=100`
+        // The built-in wording means the email still goes.
+      ).then(data => data.value || [], () => []);
+      this._emails = { at: Date.now(), loading };
+    }
+    return this._emails.loading;
+  }
+
+  /** The sites whose list for this team gives the user a permission. With one site there is nothing to choose, so it isn't checked. */
+  protected async _sitesWith(team: TeamKey, permission: number): Promise<ISite[]> {
+    if (this._sites.length === 1) {
+      return this._sites;
+    }
+    const levels: number[] = await Promise.all(this._sites.map(site => this._getAccess(team, site.key)));
+    return this._sites.filter((_, index) => (levels[index] & permission) === permission);
+  }
+
+  /** The user's permissions on a list: 0 if they can't open it. */
+  protected _getAccess(team: TeamKey, site: string): Promise<number> {
+    const url: string = this._teamListUrl(team, site);
+    const known = this._access[url];
+    if (known && Date.now() - known.at < ACCESS_CACHE_MS) {
+      return known.low;
+    }
+    const low: Promise<number> = this._get<{ EffectiveBasePermissions: { Low: string } }>(`${url}?$select=EffectiveBasePermissions`)
+      .then(list => Number(list.EffectiveBasePermissions.Low), (error: Error) => {
+        // SharePoint being busy isn't the same as having no access.
+        if (/ (429|50[234]) /.test(error.message)) {
+          throw error;
+        }
+        return 0;
+      });
+    this._access[url] = { at: Date.now(), low };
+    low.catch(() => { delete this._access[url]; });
+    return low;
   }
 
   /** Asks once for each site, because it doesn't change. */
@@ -497,7 +614,7 @@ export class SupportHubService implements ISupportHubService {
 
   /** Newest first. */
   protected async _getVersions(request: ITrackedRequest): Promise<IItemVersion[]> {
-    const url: string = this._itemUrl(request.team, request.id);
+    const url: string = this._itemUrl(request);
     const [data, item] = await Promise.all([
       this._get<{ value: IItemVersion[] }>(`${url}/versions?$top=500`),
       this._get<{ Created: string; Modified: string }>(`${url}?$select=Created,Modified`)
@@ -512,23 +629,93 @@ export class SupportHubService implements ISupportHubService {
     }));
   }
 
-  protected async _sendMail(to: string, message: Record<string, unknown>, replyTo?: string): Promise<void> {
+  /**
+   * Sends one of the emails in the Support Hub Emails list. With asTeam it comes from the team's own address, if the site is
+   * set to do that and Exchange lets this user. Otherwise it comes from the user, with answers going to the team.
+   */
+  protected async _email(
+    key: EmailKey, where: { team: TeamKey; site: string }, to: string, content: Omit<IEmailContent, 'tag'>,
+    { attachments = [], asTeam = false, always = false }: { attachments?: IAttachment[]; asTeam?: boolean; always?: boolean } = {}
+  ): Promise<{ sent: boolean; note?: string }> {
+    const rows: IEmailRow[] = await this._getEmailRows();
+    if (!always && !isTurnedOn(key, rows)) {
+      return { sent: false };
+    }
     if (!to) {
       throw new Error('SharePoint has no email address for them.');
     }
+    const site: ISite = this._site(where.site);
+    const place: string = siteName({ sites: this._sites }, site.key);
+    const team: string = this._teams[where.team].name;
+    const logo: IEmailLogo | undefined = await this._getLogo();
+    const vars = createHubTheme(this._brand.accent, false).vars as Record<string, string>;
+    const { subject, html } = buildEmail(key, rows, {
+      ...content,
+      tag: `[${team}${place && ` ${place}`}${content.id === undefined ? '' : ` #${content.id}`}]`,
+      details: { ...(place && { Site: place }), ...content.details },
+      words: { team, site: place, status: content.details?.Status || '', location: content.details?.Location || '', ...content.words }
+    }, { organisation: this._brand.organisation, colour: vars['--hub-accent'], textColour: vars['--hub-on-accent'], logo });
+
+    const message: Record<string, unknown> = {
+      subject,
+      body: { contentType: 'HTML', content: html },
+      toRecipients: [{ emailAddress: { address: to } }],
+      attachments: attachments.map(a => ({
+        '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.contentType, contentBytes: a.content
+      } as Record<string, unknown>)).concat(logo && html.indexOf(`cid:${LOGO_ID}`) !== -1 ? [{
+        '@odata.type': '#microsoft.graph.fileAttachment', name: 'logo.png', contentType: 'image/png', contentBytes: logo.content,
+        contentId: LOGO_ID, isInline: true
+      }] : [])
+    };
+    const teamAddress: string = asTeam ? this._address(where.team, site.key) : '';
+    let note: string | undefined;
+    if (teamAddress && site.sendFromTeam) {
+      try {
+        await this._post({ ...message, from: { emailAddress: { address: teamAddress } } });
+        return { sent: true };
+      } catch (error) {
+        // Only when it was refused. After anything else, such as a dropped connection, it may have been sent.
+        if (!wasRefused(error)) {
+          throw new Error(explainMailError(error));
+        }
+        note = `It came from your own address, because your account isn’t allowed to send as ${teamAddress} yet.`;
+      }
+    }
     try {
-      const client = await this._context.msGraphClientFactory.getClient('3');
-      await client.api('/me/sendMail').post({
-        message: {
-          ...message,
-          toRecipients: [{ emailAddress: { address: to } }],
-          ...(replyTo && { replyTo: [{ emailAddress: { address: replyTo } }] })
-        },
-        saveToSentItems: true
-      });
+      await this._post({ ...message, ...(teamAddress && { replyTo: [{ emailAddress: { address: teamAddress } }] }) });
     } catch (error) {
       throw new Error(explainMailError(error));
     }
+    return { sent: true, note };
+  }
+
+  private async _post(message: Record<string, unknown>): Promise<void> {
+    const client = await this._context.msGraphClientFactory.getClient('3');
+    await client.api('/me/sendMail').post({ message, saveToSentItems: true });
+  }
+
+  private _getLogo(): Promise<IEmailLogo | undefined> {
+    const url: string = this._brand.logoUrl;
+    if (this._logo?.url !== url) {
+      this._logo = { url, loading: loadLogo(url) };
+    }
+    return this._logo!.loading;
+  }
+
+  protected _userName(): string {
+    return this._context.pageContext.user?.displayName || 'Someone';
+  }
+
+  protected _now(): string {
+    return new Date().toLocaleString(undefined, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  }
+
+  protected _site(key: string): ISite {
+    return this._sites.filter(site => site.key === key)[0] || { ...ONLY_SITE, key };
+  }
+
+  protected _address(team: TeamKey, site: string): string {
+    return this._site(site).teamEmails[team];
   }
 
   /** Only sites in this tenant are used; anything else falls back to the Support Hub site. */
@@ -537,18 +724,33 @@ export class SupportHubService implements ISupportHubService {
     return url && new URL(url).origin === new URL(this._siteUrl).origin ? url : this._siteUrl;
   }
 
-  protected _requestLink(team: TeamKey, id: number): string {
+  /** For the team. */
+  protected _requestLink({ team, site, id }: IRequestRef): string {
     return this._helpdeskUrl
-      ? `${this._helpdeskUrl}?team=${team}&request=${id}`
-      : `${this._teamSites[team]}/${TEAMS[team].listPath}/DispForm.aspx?ID=${id}`;
+      ? `${this._helpdeskUrl}?team=${team}${site && `&site=${site}`}&request=${id}`
+      : `${this._teamSites[team]}/${this._listPath(team, site)}/DispForm.aspx?ID=${id}`;
   }
 
-  protected _itemUrl(team: TeamKey, id: number): string {
-    return `${this._teamListUrl(team)}/items(${id})`;
+  /** For the person who sent it: the Support Hub site, where the side panel opens at their request. */
+  protected _personLink(request: IRequestRef): string {
+    return `${this._siteUrl}?${OPEN_REQUEST}=${encodeURIComponent(requestKey(request))}`;
   }
 
-  protected _teamListUrl(team: TeamKey): string {
-    return this._listUrl(this._teamSites[team], TEAMS[team].listTitle);
+  protected _itemUrl({ team, site, id }: IRequestRef): string {
+    return `${this._teamListUrl(team, site)}/items(${id})`;
+  }
+
+  protected _listPath(team: TeamKey, site: string): string {
+    return `${TEAMS[team].listPath}${site && `-${site}`}`;
+  }
+
+  protected _teamListUrl(team: TeamKey, site: string): string {
+    return site ? this._listByPath(this._teamSites[team], this._listPath(team, site)) : this._listUrl(this._teamSites[team], TEAMS[team].listTitle);
+  }
+
+  /** By address, which stays the same if someone renames the list. */
+  protected _listByPath(siteUrl: string, path: string): string {
+    return `${siteUrl}/_api/web/GetList('${`${new URL(siteUrl).pathname.replace(/\/$/, '')}/${path}`}')`;
   }
 
   protected _listUrl(siteUrl: string, title: string): string {
@@ -560,9 +762,9 @@ export class SupportHubService implements ISupportHubService {
     return this._read<T>(response);
   }
 
-  protected async _addItem(team: TeamKey, fields: Record<string, unknown>): Promise<{ Id: number }> {
+  protected async _addItem(team: TeamKey, site: string, fields: Record<string, unknown>): Promise<{ Id: number }> {
     const response: SPHttpClientResponse = await this._context.spHttpClient.post(
-      `${this._teamListUrl(team)}/items`,
+      `${this._teamListUrl(team, site)}/items`,
       SPHttpClient.configurations.v1,
       { body: JSON.stringify(fields) }
     );

@@ -336,6 +336,10 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   width: 160px;
 }
 
+.colSite {
+  width: 130px;
+}
+
 .colPriority {
   width: 84px;
 }
@@ -821,7 +825,8 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
     border: 0;
   }
 
-  .colPriority {
+  .colPriority,
+  .colSite {
     display: none;
   }
 }

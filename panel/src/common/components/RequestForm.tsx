@@ -7,8 +7,9 @@ import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
 import {
-  isAudioVisual, PRIORITIES, type IFormChoices, type ISavedRequest, type ISupportHubService, type ISupportRequest, type ITeam
+  isAudioVisual, PRIORITIES, type IFormChoices, type ISavedRequest, type ISite, type ISupportHubService, type ISupportRequest, type ITeam
 } from '../services/ISupportHubService';
+import { readStored, store } from '../services/unread';
 import { formatSize, MAX_TOTAL_BYTES, readAttachment, totalSize, type IAttachment } from '../services/attachments';
 
 export interface IRequestFormProps {
@@ -16,7 +17,8 @@ export interface IRequestFormProps {
   userName: string;
   userEmail: string;
   team: ITeam;
-  teamEmail: string;
+  /** Whether to ask which site it's for. */
+  manySites: boolean;
   /** Optional link to the team's website. */
   websiteUrl?: string;
   requestsLabel: string;
@@ -24,14 +26,16 @@ export interface IRequestFormProps {
   onBack: () => void;
 }
 
-type Answers = Omit<ISupportRequest, 'name' | 'email' | 'attachments'>;
+type Answers = Omit<ISupportRequest, 'name' | 'email' | 'site' | 'attachments'>;
 
 const EMPTY: Answers = { location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
+/** The site someone chose last time, which is usually the one they want again. */
+const LAST_SITE_KEY: string = 'support-hub-site';
 const REQUIRED_MESSAGE: string = 'This field is required.';
 const toOptions = (values: string[]): { key: string; text: string }[] => values.map(v => ({ key: v, text: v }));
 const renderCaret = (): React.ReactElement => <Icon name="down" size={16} />;
 
-export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, userEmail, team, teamEmail, websiteUrl, requestsLabel, trackRequests, onBack }) => {
+export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, userEmail, team, manySites, websiteUrl, requestsLabel, trackRequests, onBack }) => {
   const [answers, setAnswers] = React.useState<Answers>(EMPTY);
   const [attachments, setAttachments] = React.useState<IAttachment[]>([]);
   const [fileError, setFileError] = React.useState('');
@@ -41,13 +45,31 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
   const [error, setError] = React.useState('');
   // Set once the request is in the list, so a retry only resends the email.
   const [saved, setSaved] = React.useState<ISavedRequest>();
+  const [emailed, setEmailed] = React.useState(true);
   const [showRequired, setShowRequired] = React.useState(false);
   const [choices, setChoices] = React.useState<IFormChoices>();
+  const [sites, setSites] = React.useState<ISite[]>();
+  const [site, setSite] = React.useState<ISite>();
   React.useEffect(() => {
     let current: boolean = true;
-    service.getFormChoices(team.key).then(loaded => { if (current) { setChoices(loaded); } }, () => undefined);
+    service.getMySites(team.key).then(mine => {
+      if (current) {
+        const last: string | undefined = readStored<{ key: string }>(() => localStorage, LAST_SITE_KEY)?.key;
+        setSites(mine);
+        setSite(mine.length === 1 ? mine[0] : mine.filter(s => s.key === last)[0]);
+      }
+    }, () => { if (current) { setError('Your sites couldn’t be loaded. Close the panel and try again.'); } });
     return () => { current = false; };
   }, [service, team.key]);
+  React.useEffect(() => {
+    if (!site) {
+      return undefined;
+    }
+    let current: boolean = true;
+    setChoices(undefined);
+    service.getFormChoices(team.key, site.key).then(loaded => { if (current) { setChoices(loaded); } }, () => undefined);
+    return () => { current = false; };
+  }, [service, team.key, site]);
   const fileInput = React.useRef<HTMLInputElement>(null);
 
   const sending: boolean = status === 'sending';
@@ -84,20 +106,23 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
 
   const send = async (): Promise<void> => {
     const { location, category, equipment, subject, description } = answers;
-    if (![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
+    if (!site || ![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
       setShowRequired(true);
       return;
     }
     setStatus('sending');
     setError('');
     let stored: ISavedRequest | undefined = saved;
-    const request: ISupportRequest = { ...answers, name: userName, email: userEmail, attachments };
+    const request: ISupportRequest = { ...answers, site: site.key, name: userName, email: userEmail, attachments };
+    if (manySites) {
+      store(() => localStorage, LAST_SITE_KEY, { key: site.key });
+    }
     try {
       if (trackRequests && !stored) {
         stored = await service.saveRequest(team.key, request);
         setSaved(stored);
       }
-      await service.sendSupportRequest(team.key, request, teamEmail, stored?.id);
+      setEmailed(await service.sendSupportRequest(team.key, request, stored?.id));
       setStatus('sent');
     } catch {
       setStatus('editing');
@@ -116,7 +141,7 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
       <div className={styles.sent} role="status">
         <span className={styles.sentIcon}><Icon name="check" size={32} /></span>
         <h2 className={styles.title}>Request sent</h2>
-        <p className={styles.intro}>{team.name} has been emailed. A copy is in your Sent Items.
+        <p className={styles.intro}>{emailed ? `${team.name} has been emailed. A copy is in your Sent Items.` : `${team.name} has your request.`}
           {saved && ` Your reference is ${team.name} #${saved.id}. Follow it in ${requestsLabel}.`}</p>
         {saved && !saved.attachmentsSaved && (
           <p className={styles.fieldHint}>Some attachments couldn’t be added to the tracked request, but they are all in the email.</p>
@@ -138,9 +163,18 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
       )}
 
       <TextField label="Your name" value={userName} readOnly />
+      {manySites && sites?.length === 0 && (
+        <MessageBar messageBarType={MessageBarType.warning}>You can’t send requests to {team.sentenceName} for any site yet. Ask them to give you access.</MessageBar>
+      )}
+      {manySites && (
+        <Dropdown label="Site" required placeholder={sites ? 'Choose a site' : 'Loading…'} options={(sites || []).map(s => ({ key: `site-${s.key}`, text: s.name }))}
+          selectedKey={site ? `site-${site.key}` : null} disabled={locked || !sites?.length} onRenderCaretDown={renderCaret}
+          errorMessage={showRequired && !site ? REQUIRED_MESSAGE : undefined}
+          onChange={(_, option) => { if (option) { setSite(sites!.filter(s => `site-${s.key}` === option.key)[0]); update({ category: '', equipment: '' }); } }} />
+      )}
       <TextField label="Classroom, office or location" required maxLength={100} value={answers.location} disabled={locked}
         errorMessage={missing(answers.location)} onChange={(_, value) => update({ location: value || '' })} />
-      <Dropdown label="Category" required placeholder={choices ? 'Choose a category' : 'Loading…'} options={toOptions(choices?.categories || [])}
+      <Dropdown label="Category" required placeholder={choices ? 'Choose a category' : site || !sites ? 'Loading…' : 'Choose a site first'} options={toOptions(choices?.categories || [])}
         selectedKey={answers.category || null} disabled={locked || !choices} errorMessage={missing(answers.category)}
         onRenderCaretDown={renderCaret} onChange={(_, option) => option && chooseCategory(option.text)} />
 
@@ -188,7 +222,7 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
       </div>
 
       {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
-      <PrimaryButton type="submit" className={styles.submit} disabled={sending || readingFiles}
+      <PrimaryButton type="submit" className={styles.submit} disabled={sending || readingFiles || sites?.length === 0}
         text={sending ? 'Sending…' : saved ? 'Resend email' : `Send to ${team.sentenceName}`} />
 
       <Dialog hidden={!askEquipment} onDismiss={() => setAskEquipment(false)} minWidth={320}

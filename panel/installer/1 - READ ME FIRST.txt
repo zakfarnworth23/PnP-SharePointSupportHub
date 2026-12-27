@@ -1,4 +1,4 @@
-SUPPORT HUB 2.2.1
+SUPPORT HUB 2.3.0
 
 WHAT EACH FILE IS
   1 - READ ME FIRST              These instructions
@@ -71,6 +71,18 @@ CHANGING THINGS LATER
     column of the IT list.
   Staff: add or remove people in the "IT Support Staff" and "Site Team Staff"
     groups on each team's site.
+  Sites: open the "Support Hub Sites" list on the Support Hub site. You can rename a
+    site, change its email addresses, hide it, or choose who its emails come from.
+    To add one, add a row and run the installer again. It makes that site's lists
+    and groups, and asks who can use it.
+  Who can use a site: add people to its groups. For a site called Hillside they are
+    "Hillside Requesters", "IT Support Staff - Hillside" and "Site Team Staff -
+    Hillside". The first site has "Support Hub Requesters" once there is a second.
+  Emails: open the "Support Hub Emails" list. Change the wording, or set "Send it"
+    to No. The Layout row has the HTML that every email shares. If something goes
+    wrong, delete the row and run the installer to get the original back.
+  Emails from the team's address: in the Exchange admin center, open the team's
+    shared mailbox > Delegation > Send as, and add its Helpdesk staff.
   Moving a team to another site: run the installer again, then import that
     team's flows again and turn off the old ones. Old requests stay in the old list
     and no longer show in the app.

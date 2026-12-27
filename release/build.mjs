@@ -36,6 +36,13 @@ const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true });
 
+// Shown at the bottom of both apps.
+const channelName = live ? 'Prod' : 'Stage';
+for (const app of APPS) {
+  const file = join(root, app.folder, 'src/common/channel.ts');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/= '(Stage|Prod)';/, `= '${channelName}';`));
+}
+
 const released = {};
 for (const app of APPS) {
   const folder = join(root, app.folder);

@@ -1,8 +1,8 @@
-import type { ISupportHubService, ITrackedRequest, TeamKey } from './ISupportHubService';
+import type { IRequestRef, ISupportHubService, ITrackedRequest, TeamKey } from './ISupportHubService';
 
 const CACHE_MS: number = 5 * 60 * 1000;
 
-export const requestKey = (request: { team: TeamKey; id: number }): string => `${request.team}-${request.id}`;
+export const requestKey = (request: IRequestRef): string => `${request.team}-${request.site && `${request.site}-`}${request.id}`;
 
 export const isAfter = (a: string, b: string): boolean => new Date(a).getTime() > new Date(b).getTime();
 
