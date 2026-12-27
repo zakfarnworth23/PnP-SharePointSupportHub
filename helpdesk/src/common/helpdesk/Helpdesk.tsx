@@ -241,7 +241,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
         <table className={styles.queue}>
           <thead>
             <tr>
-              <th className={styles.colSubject}>Request</th><th>From</th><th className={manySites ? styles.colSite : styles.colExtra}>{manySites ? 'Site and location' : 'Location'}</th><th className={`${styles.colExtra} ${styles.colCategory}`}>Category</th>
+              <th>Request</th><th className={styles.colFrom}>From</th><th className={manySites ? styles.colSite : styles.colExtra}>{manySites ? 'Site and location' : 'Location'}</th><th className={`${styles.colExtra} ${styles.colCategory}`}>Category</th>
               <th className={styles.colPriority}>Priority</th><th className={styles.colAssigned}>Assigned to</th><th className={styles.colStatus}>Status</th><th className={styles.colUpdated}>Updated</th>
             </tr>
           </thead>
@@ -251,9 +251,9 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
                 onClick={() => { hover.hide(); setOpenId(requestKey(r)); setMessage(''); }}>
                 <td>
                   <button type="button" className={styles.subject} data-hover-target aria-describedby={hover.describedBy(requestKey(r))}>{r.subject}</button>
-                  <span className={styles.number}>#{r.id}{r.newReply && <span className={styles.newLabel}>New reply</span>}</span>
+                  <span className={styles.number}>#{r.id}<span className={styles.fromSmall}> from {r.reporter.name}</span>{r.newReply && <span className={styles.newLabel}>New reply</span>}</span>
                 </td>
-                <td>{r.reporter.name}</td>
+                <td className={styles.colFrom}>{r.reporter.name}</td>
                 {manySites
                   ? <td className={styles.colSite}>{siteName(settings!, r.site)}<div className={styles.muted}>{r.location}</div></td>
                   : <td className={styles.colExtra}>{r.location}</td>}

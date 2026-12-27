@@ -1,3 +1,4 @@
+The list of requests fits an iPad or a smaller window. Names no longer run down the page
 Articles you send open in the Knowledge Base’s own design
 Insert Knowledge Base articles into replies and notes, if you have it. The request shows what was sent
 Start a new article from a request

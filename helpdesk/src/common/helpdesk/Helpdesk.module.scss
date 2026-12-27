@@ -328,8 +328,19 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   background: var(--hub-tint);
 }
 
-.colSubject {
-  width: 25%;
+// Every column but the request itself has a width, so that the request gets the rest. Columns are hidden below in time for it to
+// keep enough room at every size.
+.colFrom {
+  width: 130px;
+}
+
+.colExtra {
+  width: 125px;
+}
+
+// Only on a phone, where there isn't room for a column.
+.fromSmall {
+  display: none;
 }
 
 .colAssigned {
@@ -337,7 +348,7 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
 }
 
 .colSite {
-  width: 130px;
+  width: 140px;
 }
 
 .colPriority {
@@ -889,8 +900,20 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   }
 }
 
-@container (max-width: 1080px) {
+@container (max-width: 1260px) {
   .colUpdated {
+    display: none;
+  }
+}
+
+@container (max-width: 1140px) {
+  .colPriority {
+    display: none;
+  }
+}
+
+@container (max-width: 1060px) {
+  .colSite {
     display: none;
   }
 }
@@ -904,14 +927,9 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
     padding: 0;
     border: 0;
   }
-
-  .colPriority,
-  .colSite {
-    display: none;
-  }
 }
 
-@container (max-width: 760px) {
+@container (max-width: 900px) {
   .deskLayout {
     grid-template-columns: minmax(0, 1fr) !important;
   }
@@ -943,9 +961,21 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   .deskContent {
     padding: 20px 16px;
   }
+}
 
+@container (max-width: 700px) {
   .colAssigned {
     display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .colFrom {
+    display: none;
+  }
+
+  .fromSmall {
+    display: inline;
   }
 }
 
