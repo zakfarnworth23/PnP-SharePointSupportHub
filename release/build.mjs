@@ -48,12 +48,17 @@ for (const app of APPS) {
   const readMe = `${app.name}/1 - READ ME FIRST.txt`;
   contents[readMe] = windows(contents[readMe].toString());
   const notes = readFileSync(join(root, `release/notes/${app.key}-${version}.txt`), 'utf8').trim().split(/\r?\n/);
-  released[app.key] = { name: app.name, version, notes, ...save(`${app.name.replace(/ /g, '-')}-${version}.zip`, contents) };
+  const { id } = JSON.parse(readFileSync(join(folder, 'config/package-solution.json'), 'utf8')).solution;
+  released[app.key] = { id, name: app.name, version, notes, ...save(`${app.name.replace(/ /g, '-')}-${version}.zip`, contents) };
 }
 
-const fill = name => readFileSync(join(root, 'release/updater', name), 'utf8').replace(/__BASE_URL__/g, baseUrl).replace(/__CHANNEL__/g, channel);
-writeFileSync(join(site, 'install.ps1'), fill('install.ps1'));
+const indent = (text, by) => text.replace(/^(?=.)/gm, by);
+const download = readFileSync(join(root, 'release/updater/download.ps1'), 'utf8').trimEnd();
+const fill = (name, by = '') => readFileSync(join(root, 'release/updater', name), 'utf8')
+  .replace('__DOWNLOAD__', () => indent(download, by)).replace(/__BASE_URL__/g, baseUrl).replace(/__CHANNEL__/g, channel);
+writeFileSync(join(site, 'install.ps1'), fill('install.ps1', '  '));
 writeFileSync(join(site, 'Update.ps1'), fill('Update.ps1'));
+copyFileSync(join(root, 'panel/installer/Files/Common.ps1'), join(site, 'Common.ps1'));
 const command = live ? 'Support-Hub.cmd' : 'Support-Hub-TEST.cmd';
 writeFileSync(join(site, command), windows(fill('support-hub.cmd')));
 
@@ -66,16 +71,16 @@ writeFileSync(join(site, 'index.html'), page(`Support Hub releases${live ? '' : 
 ${live ? '' : `<p class="test">These are test versions, and they install on whichever SharePoint you sign in to. The live ones will be at <a href="${SITES.live}">${SITES.live.replace('https://', '')}</a>.</p>`}
 <section>
 <h2>Install or update</h2>
-<p>Both ways ask for this site’s password, show what is new, and ask before they change anything.</p>
+<p>Both ways ask for this site’s password, then ask you to sign in to the Microsoft 365 tenant you want. They see what is installed there, and either set everything up or update it. Nothing changes until you say yes.</p>
 <h3>Download and double-click</h3>
-<p>Keep the file. You can use it for every update.</p>
+<p>Keep the file. You can use it for every update, and for more than one tenant.</p>
 <p><a class="button" href="/${command}" download>Download ${command}</a></p>
 <h3>Or paste this into PowerShell 7</h3>
 <div class="line"><code id="line">${line}</code><button class="button" type="button" id="copy">Copy</button></div>
 </section>
 <section>
 <h2>Power Automate flows</h2>
-<p><strong>Use the ones the installer makes.</strong> They are already filled in for your sites, and it shows you where they are when it finishes: Documents, Support Hub, then the Flows folder for each app.</p>
+<p><strong>Use the ones the installer makes.</strong> They are already filled in for your sites, and it shows you where they are when it finishes: Documents, Support Hub, your tenant’s name, then the Flows folder for each app.</p>
 <p>The ones below are blank. After importing one, open it and choose your own site address and list wherever it asks for them. The shared mailbox ones need your mailbox too.</p>
 <ul>${FLOWS.map(f => `<li><a href="/${f.file}">${f.name}</a>: ${f.summary}</li>`).join('')}</ul>
 </section>

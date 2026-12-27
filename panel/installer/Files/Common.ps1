@@ -2,15 +2,19 @@
 $root = Split-Path $PSScriptRoot
 # Kept for this Windows user rather than in the folder, so that every version of the installers finds the same answers.
 $answersFolder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Support Hub'
-$answersFile = Join-Path $answersFolder 'answers.json'
 $failed = $false
 $todo = [System.Collections.Generic.List[string]]::new()
 $saved = @{}
 $guid = '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
 
-# Uses the saved answers, or the newest ones left in a Support Hub folder by an earlier version.
+# Each tenant has its own answers, so that setting up a second one never uses the first one's.
+$answersFile = ''
+
+# The newest answers: from this version, from an earlier one, or left in a Support Hub folder by one earlier still.
 function Find-Answers {
-  if (Test-Path $answersFile) { return $answersFile }
+  $kept = Get-ChildItem $answersFolder -Filter 'answers*.json' -File -ErrorAction SilentlyContinue |
+    Sort-Object @{ Expression = { $_.Name -ne 'answers.json' } }, LastWriteTime -Descending | Select-Object -First 1
+  if ($kept) { return $kept.FullName }
   $places = @($root, [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $HOME 'Downloads'), (Split-Path $root), (Split-Path (Split-Path $root)))
   $places | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique |
     ForEach-Object { Get-ChildItem $_ -Filter 'answers.json' -File -Recurse -Depth 4 -ErrorAction SilentlyContinue } |
@@ -20,11 +24,42 @@ function Find-Answers {
 $found = Find-Answers
 if ($found) { $saved = Get-Content -LiteralPath $found -Raw | ConvertFrom-Json -AsHashtable }
 
+# contoso, from contoso, contoso.sharepoint.com or the address of any page there.
+function Get-TenantName([string] $Text) { return [regex]::Match($Text.Trim(), '^(?:https://)?([\w-]+)').Groups[1].Value.ToLower() -replace '-(admin|my)$', '' }
+
+# Switches to one tenant's answers. Answers from another tenant are not carried over.
+function Use-Tenant([string] $Name) {
+  $script:answersFile = Join-Path $answersFolder "answers-$Name.json"
+  # Earlier versions kept one file, whichever tenant it was for.
+  foreach ($file in $script:answersFile, (Join-Path $answersFolder 'answers.json')) {
+    if ((Get-TenantName "$($script:saved['Tenant'])") -eq $Name) { break }
+    $script:saved = if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+  }
+  if ((Get-TenantName "$($script:saved['Tenant'])") -ne $Name) { $script:saved = @{} }
+  $script:saved['Tenant'] = $Name
+}
+
+# The tenant to set up: the one the updater signed in to, or else the one in the answers. With -Ask, or if this PC has set
+# up more than one, it asks.
+function Select-Tenant([switch] $Ask) {
+  if ($SharePoint) { Use-Tenant $SharePoint; return $SharePoint }
+  $several = @(Get-ChildItem $answersFolder -Filter 'answers-*.json' -File -ErrorAction SilentlyContinue).Count -gt 1
+  $before = "$($saved['Tenant'])"
+  $answer = $before
+  if ($Ask -or $several -or -not $before) {
+    $answer = Read-Answer 'Tenant' 'SharePoint name or address (for contoso.sharepoint.com, type contoso)' '^(https://)?[\w-]+(\.sharepoint\.com.*)?/?$'
+    $saved['Tenant'] = $before
+  }
+  $name = Get-TenantName $answer
+  Use-Tenant $name
+  return $name
+}
+
 function Write-Step([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 
 function Save-Answers {
   New-Item $answersFolder -ItemType Directory -Force | Out-Null
-  $saved | ConvertTo-Json | Set-Content -LiteralPath $answersFile
+  $script:saved | ConvertTo-Json | Set-Content -LiteralPath $answersFile
 }
 
 # Asks a question. Enter keeps the value in [brackets]; typing none clears an optional one.
@@ -160,7 +195,8 @@ function Get-ClientId {
   $clientId = $saved['ClientId']
   if (-not $clientId) {
     Write-Host '  PnP PowerShell signs in through an app registration in your own Microsoft Entra ID.'
-    $clientId = Read-Answer 'ClientId' 'Client ID, if you already have one for PnP PowerShell (Enter to create one)' $guid -Optional
+    # The updater has already looked for one.
+    if (-not $SharePoint) { $clientId = Read-Answer 'ClientId' 'Client ID, if you already have one for PnP PowerShell (Enter to create one)' $guid -Optional }
     if (-not $clientId) {
       Write-Host '  Creating "Support Hub Setup". Sign in, then sign in again and choose Accept.'
       try {
@@ -196,7 +232,8 @@ function Publish-App([string] $FileName) {
 
 # Removes the remembered sign-in, so that nobody else can use it on this PC.
 function Clear-SignIn {
-  if (-not $script:connectedTo) { return }
+  # The updater runs another installer after this one, which can use the same sign-in.
+  if (-not $script:connectedTo -or ($KeepSignIn -and -not $failed)) { return }
   try { Disconnect-PnPOnline -ClearPersistedLogin -WarningAction SilentlyContinue } catch { Write-Verbose 'Nothing to clear.' }
 }
 

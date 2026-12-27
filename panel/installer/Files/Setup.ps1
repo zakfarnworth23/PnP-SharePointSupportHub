@@ -1,7 +1,7 @@
 # Support Hub installer. Started by the INSTALL and UPDATE files.
 # Safe to run again: sites, lists and requests are kept, and earlier answers are offered as defaults.
-# With -Update it only uploads the new version of the app.
-param([switch] $Update)
+# With -Update it only uploads the new version of the app. The updater passes the tenant it signed in to as -SharePoint.
+param([switch] $Update, [string] $SharePoint, [switch] $KeepSignIn)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $panelId = '2978679a-f46c-48fa-b76f-9896d7db1cbd'
@@ -112,9 +112,9 @@ try {
 
   if (-not $updateOnly) {
   Write-Step 'Your organisation'
-  $tenantAnswer = Read-Answer 'Tenant' 'SharePoint name or address (for contoso.sharepoint.com, type contoso)' '^(https://)?[\w-]+(\.sharepoint\.com.*)?/?$'
-  $tenant = [regex]::Match($tenantAnswer, '^(?:https://)?([\w-]+)').Groups[1].Value.ToLower() -replace '-admin$', ''
-  $entraTenant = Read-Answer 'EntraTenant' 'Microsoft 365 domain' '^[\w.-]+\.[\w.-]+$' "$tenant.onmicrosoft.com"
+  $tenant = Select-Tenant -Ask
+  $entraTenant = if ($SharePoint -and $saved['EntraTenant']) { $saved['EntraTenant'] }
+    else { Read-Answer 'EntraTenant' 'Microsoft 365 domain' '^[\w.-]+\.[\w.-]+$' "$tenant.onmicrosoft.com" }
   $hubUrl = "https://$tenant.sharepoint.com/sites/SupportHub"
 
   Write-Step 'Where each team''s list goes'
@@ -148,9 +148,7 @@ try {
   }
   else {
     Write-Host 'This uploads the new version of the app and makes fresh copies of the flows to import. Your sites, lists, settings and logo are not touched.'
-    $tenantAnswer = if ($saved['Tenant']) { $saved['Tenant'] }
-      else { Read-Answer 'Tenant' 'SharePoint name or address (for contoso.sharepoint.com, type contoso)' '^(https://)?[\w-]+(\.sharepoint\.com.*)?/?$' }
-    $tenant = [regex]::Match($tenantAnswer, '^(?:https://)?([\w-]+)').Groups[1].Value.ToLower() -replace '-admin$', ''
+    $tenant = Select-Tenant
     $entraTenant = if ($saved['EntraTenant']) { $saved['EntraTenant'] } else { "$tenant.onmicrosoft.com" }
     Write-Host "Updating $tenant.sharepoint.com"
     Save-Answers

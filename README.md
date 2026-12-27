@@ -35,7 +35,13 @@ To release a change:
 
 ## The updater
 
-`install.ps1` asks for the password and starts `Update.ps1`. That reads `latest.json`, downloads whatever is newer than what you have, checks it against the SHA-256 in `latest.json`, and runs that version's own installer. The `.cmd` on the releases page does the same thing by double-click. The stage site's copies use stage.
+`install.ps1` asks for the releases password and starts `Update.ps1` in PowerShell 7. That has you sign in to a Microsoft 365 tenant, then:
+
+- finds its SharePoint address, and the "Support Hub Setup" app registration if the installer has run there before
+- reads the installed versions from the tenant's App Catalog, so it never relies on what this PC did last
+- runs the full set-up on a new tenant, or only updates what is out of date on an existing one
+
+Downloads are checked against the SHA-256 in `latest.json`. Answers are kept for each tenant in `%LocalAppData%\Support Hub`, and files in `Documents\Support Hub\<tenant>`. The sign-in uses Microsoft's Azure PowerShell app, as PnP PowerShell does, because a new tenant has no app registration yet. The `.cmd` on the releases page does the same by double-click. The stage site's copies use stage.
 
 The installers run as a Global Administrator, so anyone who can push to this repository, or change its Vercel project, can run code as one. Keep two-factor sign-in on for both, and protect `prod`.
 

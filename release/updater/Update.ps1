@@ -1,80 +1,192 @@
-# Fetches the newest Support Hub versions and installs the ones you don't have.
-# Started by install.ps1, which asks for the releases password and has the functions for downloading.
-param([string] $Authorization, [string] $PowerShell7, [string] $BaseUrl = '__BASE_URL__')
+# Signs in to a Microsoft 365 tenant, looks at what is installed there, and sets up or updates Support Hub to match.
+# Started by install.ps1, which asks for the releases password. Common.ps1 is the installers' own copy.
+param([string] $BaseUrl = '__BASE_URL__')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $channel = '__CHANNEL__'
-$headers = @{ Authorization = $Authorization }
-$settings = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Support Hub'
-$documents = [Environment]::GetFolderPath('MyDocuments')
-if (-not $documents) { $documents = $HOME }
-$downloads = Join-Path $documents 'Support Hub'
-$installedFile = Join-Path $settings 'installed.json'
+# Taken out of the environment straight away, so that nothing this starts can see it.
+$headers = @{ Authorization = $env:SUPPORT_HUB_AUTHORIZATION }
+Remove-Item Env:SUPPORT_HUB_AUTHORIZATION -ErrorAction SilentlyContinue
+$loginUrl = 'https://login.microsoftonline.com/organizations/oauth2/v2.0'
+$graphUrl = 'https://graph.microsoft.com/v1.0'
+# Microsoft's own Azure PowerShell app, which every tenant has. PnP PowerShell uses it too, to create an app registration.
+$microsoftApp = '1950a258-227b-4e31-a9cf-717495945fc2'
+. (Join-Path $PSScriptRoot 'Common.ps1')
 
-function Get-Installed {
-  $found = @{}
-  if (Test-Path -LiteralPath $installedFile) {
-    (Get-Content -LiteralPath $installedFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $found[$_.Name] = $_.Value }
+__DOWNLOAD__
+
+function ConvertTo-UrlBase64([byte[]] $Bytes) { return [Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+
+# Opens a browser to sign in, and returns a token for Microsoft Graph. It is only kept in memory.
+function Get-GraphToken {
+  $verifier = ConvertTo-UrlBase64 ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+  $state = ConvertTo-UrlBase64 ([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+  $challenge = ConvertTo-UrlBase64 ([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($verifier)))
+  $free = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+  $free.Start(); $port = $free.LocalEndpoint.Port; $free.Stop()
+  $redirect = "http://localhost:$port/"
+  $query = [ordered]@{
+    client_id = $microsoftApp; response_type = 'code'; redirect_uri = $redirect; scope = 'https://graph.microsoft.com/.default'
+    state = $state; code_challenge = $challenge; code_challenge_method = 'S256'; prompt = 'select_account'
   }
-  return $found
+  $address = "$loginUrl/authorize?" + (($query.Keys | ForEach-Object { "$_=$([Uri]::EscapeDataString($query[$_]))" }) -join '&')
+
+  $listener = [Net.HttpListener]::new()
+  $listener.Prefixes.Add($redirect)
+  $listener.Start()
+  try {
+    Write-Host '  WAITING FOR YOU TO SIGN IN. If you cannot see a browser window, look behind this one or on the taskbar.' -ForegroundColor Yellow
+    try { Start-Process $address } catch { Write-Host "  Open this address in a browser on this PC: $address" }
+    $giveUp = (Get-Date).AddMinutes(10)
+    while ($true) {
+      $waiting = $listener.GetContextAsync()
+      # In short waits, so that Ctrl+C works.
+      while (-not $waiting.Wait(500)) { if ((Get-Date) -gt $giveUp) { throw 'Nobody signed in within 10 minutes.' } }
+      $context = $waiting.Result
+      $answer = $context.Request.QueryString
+      # Ignores anything that isn't the answer to this sign-in, such as the browser asking for an icon.
+      $isOurs = $answer['state'] -eq $state
+      $text = if ($isOurs -and $answer['code']) { 'You are signed in. Close this tab and go back to PowerShell.' } else { 'You are not signed in. Go back to PowerShell.' }
+      $bytes = [Text.Encoding]::UTF8.GetBytes("<!doctype html><title>Support Hub</title><p style=""font:18px Segoe UI,sans-serif;margin:48px"">$text</p>")
+      $context.Response.ContentType = 'text/html; charset=utf-8'
+      $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+      $context.Response.Close()
+      if ($isOurs) { break }
+    }
+  }
+  finally { $listener.Close() }
+  if (-not $answer['code']) { throw "Microsoft didn't sign you in: $($answer['error_description'])" }
+
+  $body = @{ client_id = $microsoftApp; grant_type = 'authorization_code'; code = $answer['code']; redirect_uri = $redirect; code_verifier = $verifier }
+  return (Invoke-RestMethod "$loginUrl/token" -Method Post -Body $body).access_token
+}
+
+# Whether this SharePoint name belongs to this tenant. SharePoint says whose it is without a sign-in.
+function Test-SharePointName([string] $Name, [string] $TenantId) {
+  $client = [Net.Http.HttpClient]::new()
+  try {
+    $request = [Net.Http.HttpRequestMessage]::new('Get', "https://$Name.sharepoint.com/_vti_bin/client.svc")
+    $request.Headers.TryAddWithoutValidation('Authorization', 'Bearer') | Out-Null
+    $response = $client.SendAsync($request).GetAwaiter().GetResult()
+    return "$($response.Headers.WwwAuthenticate)" -match [regex]::Escape($TenantId)
+  }
+  catch { return $false }
+  finally { $client.Dispose() }
+}
+
+# Signs in, and works out the tenant, its SharePoint and its app registration.
+function Get-Tenant {
+  $graph = @{ Headers = @{ Authorization = "Bearer $(Get-GraphToken)" } }
+  $organisation = (Invoke-WithRetry { Invoke-RestMethod "$graphUrl/organization?`$select=id,displayName,verifiedDomains" @graph @web }).value[0]
+  $me = Invoke-WithRetry { Invoke-RestMethod "$graphUrl/me?`$select=userPrincipalName" @graph @web }
+  $domain = ($organisation.verifiedDomains | Where-Object isInitial | Select-Object -First 1).name
+  $name = "$domain" -replace '\..*$', ''
+  # A few organisations have renamed their SharePoint, so it doesn't match.
+  while (-not (Test-SharePointName $name $organisation.id)) {
+    Write-Host "  $name.sharepoint.com isn't the SharePoint for $($organisation.displayName)." -ForegroundColor Yellow
+    $name = Get-TenantName (Read-Host 'Your SharePoint address (for example https://contoso.sharepoint.com)')
+  }
+  Use-Tenant $name
+  $apps = @((Invoke-WithRetry { Invoke-RestMethod "$graphUrl/applications?`$filter=displayName eq 'Support Hub Setup'&`$select=appId" @graph @web }).value.appId | Where-Object { $_ })
+  if (-not $apps -and $saved['ClientId']) {
+    $apps = @((Invoke-WithRetry { Invoke-RestMethod "$graphUrl/applications?`$filter=appId eq '$($saved['ClientId'])'&`$select=appId" @graph @web }).value.appId | Where-Object { $_ })
+  }
+  if ($apps -notcontains $saved['ClientId']) { $saved['ClientId'] = "$($apps | Select-Object -First 1)" }
+  $saved['EntraTenant'] = $domain
+  Save-Answers
+  return @{ Name = $name; Organisation = $organisation.displayName; Person = $me.userPrincipalName; ClientId = $saved['ClientId'] }
+}
+
+# Reads what is installed from the tenant itself. Without an app registration, the installer has never run there.
+function Get-InstalledVersions($Tenant, $Apps) {
+  $installed = @{ IsSetUp = $false }
+  if (-not $Tenant.ClientId) { return $installed }
+  Install-PnP
+  $script:clientId = $Tenant.ClientId
+  $hubUrl = "https://$($Tenant.Name).sharepoint.com/sites/SupportHub"
+  Connect-Site "https://$($Tenant.Name)-admin.sharepoint.com"
+  $catalog = Get-PnPTenantAppCatalogUrl
+  $hub = Get-PnPTenantSite -Filter "Url -like '$hubUrl'" | Where-Object { $_.Url.TrimEnd('/') -eq $hubUrl }
+  if ($catalog) {
+    Connect-Site $catalog
+    $found = @(Get-PnPApp -Scope Tenant)
+    foreach ($key in 'panel', 'helpdesk') {
+      $app = $found | Where-Object { "$($_.Id)" -eq $Apps.$key.id } | Select-Object -First 1
+      if ($app) { $installed[$key] = [version] "$($app.AppCatalogVersion)" }
+    }
+  }
+  if ($hub -and $installed['panel']) {
+    Connect-Site $hubUrl
+    $installed.IsSetUp = [bool] (Find-List 'Lists/SupportHubSettings')
+  }
+  return $installed
 }
 
 # Downloads one app, checks that it arrived exactly as it was released, and unpacks it. Returns its folder.
 function Get-App($App) {
   if ($App.file -notmatch '^[\w.-]+\.zip$') { throw "The release list has an unexpected file name: $($App.file)" }
-  $zip = Join-Path ([IO.Path]::GetTempPath()) $App.file
+  $zip = Join-Path $PSScriptRoot $App.file
   Invoke-WithRetry { Invoke-WebRequest "$BaseUrl/$($App.file)" -Headers $headers -OutFile $zip @web }
-  $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-  if ($hash -ne $App.sha256) {
-    Remove-Item -LiteralPath $zip
+  if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $App.sha256) {
     throw "The download of $($App.name) doesn't match the release, so it was not used. Try again in a few minutes."
   }
   New-Item $downloads -ItemType Directory -Force | Out-Null
   Expand-Archive -LiteralPath $zip -DestinationPath $downloads -Force
-  Remove-Item -LiteralPath $zip
   return Join-Path $downloads $App.name
 }
 
 try {
-  Write-Host "`nSUPPORT HUB UPDATER" -ForegroundColor Cyan
+  Write-Host "`nSUPPORT HUB INSTALLER" -ForegroundColor Cyan
   if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
   if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
+  Assert-PowerShell
   $latest = Invoke-WithRetry { Invoke-RestMethod "$BaseUrl/latest.json" -Headers $headers @web }
-  $installed = Get-Installed
+
+  Write-Step 'Sign in to the Microsoft 365 tenant you want to set up or update'
+  Write-Host '  Use a Global Administrator account in that tenant.'
+  $tenant = Get-Tenant
+  Write-Host "  $($tenant.Organisation): $($tenant.Name).sharepoint.com" -ForegroundColor Green
+  Write-Host "  Signed in as $($tenant.Person)"
+
+  Write-Step 'Checking what is installed there'
+  $installed = Get-InstalledVersions $tenant $latest.apps
+  if (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
 
   $new = @()
   foreach ($key in 'panel', 'helpdesk') {
     $app = $latest.apps.$key
-    if ($installed[$key] -eq $app.version) { Write-Host "`n$($app.name) $($app.version): up to date"; continue }
-    Write-Host "`n$($app.name) $($app.version)$(if ($installed[$key]) { " (you have $($installed[$key]))" })" -ForegroundColor Cyan
+    $has = $installed[$key]
+    $hasText = if ($has) { $has.ToString(3) }
+    if ($installed.IsSetUp -and $has -and $has -ge [version] "$($app.version).0") {
+      Write-Host "`n$($app.name) $hasText`: $(if ($hasText -eq $app.version) { 'up to date' } else { "newer than this release ($($app.version)), so it is left alone" })"
+      continue
+    }
+    Write-Host "`n$($app.name) $($app.version) ($(if ($installed.IsSetUp -and $has) { "you have $hasText" } else { 'new' }))" -ForegroundColor Cyan
     $app.notes | ForEach-Object { Write-Host "  - $_" }
     $new += @{ Key = $key; App = $app }
   }
   if (-not $new) {
-    if ("$(Read-Host "`nEverything is up to date. Install again anyway? (Y/N)")".Trim() -notmatch '^y') { return }
+    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Install again anyway?")) { return }
     $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
   }
-  elseif ("$(Read-Host "`nInstall now? (Y/N)")".Trim() -notmatch '^y') { Write-Host 'Nothing was changed.'; return }
+  elseif (-not (Confirm-Yes "`nInstall on $($tenant.Name).sharepoint.com now?")) { Write-Host 'Nothing was changed.'; return }
 
-  # The side panel has a longer set-up the first time, which also makes the sites, lists and settings.
-  $isSetUp = $true
-  if (-not $installed['panel']) {
-    $isSetUp = "$(Read-Host 'Is Support Hub already set up on your SharePoint? (Y/N)')".Trim() -notmatch '^n'
-  }
+  # Each tenant has its own folder, because the flows in it are filled in for that tenant's sites.
+  $documents = [Environment]::GetFolderPath('MyDocuments')
+  if (-not $documents) { $documents = $HOME }
+  $downloads = Join-Path $documents "Support Hub/$($tenant.Name)"
 
   foreach ($item in $new) {
     Write-Host "`nDownloading $($item.App.name) $($item.App.version)..."
-    $folder = Get-App $item.App
-    $setup = Join-Path $folder 'Files/Setup.ps1'
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setup)
-    if ($item.Key -eq 'panel' -and $isSetUp) { $arguments += '-Update' }
-    & $PowerShell7 @arguments
+    $setup = Join-Path (Get-App $item.App) 'Files/Setup.ps1'
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setup, '-SharePoint', $tenant.Name)
+    if ($item.Key -eq 'panel' -and $installed.IsSetUp) { $arguments += '-Update' }
+    # The last one forgets the sign-in.
+    if ($item -ne $new[-1]) { $arguments += '-KeepSignIn' }
+    & ([Environment]::ProcessPath) @arguments
     if ($LASTEXITCODE -ne 0) { throw "$($item.App.name) wasn't finished. Run this again once the message above is sorted out." }
-    $installed[$item.Key] = $item.App.version
-    New-Item $settings -ItemType Directory -Force | Out-Null
-    $installed | ConvertTo-Json | Set-Content -LiteralPath $installedFile
   }
-  Write-Host "`nALL DONE" -ForegroundColor Green
+  Write-Host "`nALL DONE on $($tenant.Name).sharepoint.com" -ForegroundColor Green
   $flows = @(Get-ChildItem -Path (Join-Path $downloads '*/Flows/*.zip') -ErrorAction SilentlyContinue)
   if ($flows) {
     Write-Host "`nPower Automate flows, filled in for your sites:" -ForegroundColor Cyan
@@ -83,5 +195,8 @@ try {
   }
 }
 catch {
-  Write-Host "`nUPDATE STOPPED: $(Get-Reason $_)" -ForegroundColor Red
+  Write-Host "`nSTOPPED: $(Get-Reason $_)" -ForegroundColor Red
+}
+finally {
+  Clear-SignIn
 }

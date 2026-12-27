@@ -1,4 +1,6 @@
 # Helpdesk installer and updater. Started by "2 - INSTALL OR UPDATE (double-click me).cmd". Safe to run again.
+# The updater passes the tenant it signed in to as -SharePoint.
+param([string] $SharePoint, [switch] $KeepSignIn)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $helpdeskId = 'e2a96f41-0c5d-4b7e-9d38-71b6c0f4a2d5'
@@ -101,9 +103,7 @@ try {
   Write-Host 'Press Enter to accept a value shown in [brackets].'
   Assert-PowerShell
 
-  $tenantAnswer = if ($saved['Tenant']) { $saved['Tenant'] }
-    else { Read-Answer 'Tenant' 'SharePoint name or address (for contoso.sharepoint.com, type contoso)' '^(https://)?[\w-]+(\.sharepoint\.com.*)?/?$' }
-  $tenant = [regex]::Match($tenantAnswer, '^(?:https://)?([\w-]+)').Groups[1].Value.ToLower() -replace '-admin$', ''
+  $tenant = Select-Tenant
   $entraTenant = if ($saved['EntraTenant']) { $saved['EntraTenant'] } else { "$tenant.onmicrosoft.com" }
   $mailboxes = if ($saved['Mailboxes']) { $saved['Mailboxes'] }
     else { Read-Answer 'Mailboxes' 'Are the two team email addresses shared mailboxes? Y, or N if each one is somebody''s own mailbox' '^(y|n|yes|no)$' }
