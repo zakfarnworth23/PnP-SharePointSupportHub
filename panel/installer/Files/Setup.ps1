@@ -26,6 +26,42 @@ function Select-Logo {
   }
 }
 
+function Find-Site([string] $Url) {
+  return Get-PnPTenantSite -Filter "Url -like '$Url'" | Where-Object { $_.Url.TrimEnd('/') -eq $Url -and $_.Status -in $null, 'Active' }
+}
+
+# Creates a communication site and waits for it, saying how it is going. (New-PnPSite waits up to 13 minutes in silence,
+# and doesn't pass on the reason if SharePoint gives up.)
+function New-Site([string] $Title, [string] $Url) {
+  $byHand = "Make it yourself: SharePoint admin center > Active sites > Create > Communication site, called '$Title', with the address $Url. Then run this again and it carries on from there."
+  $statusUrl = "/_api/SPSiteManager/status?url='$([Uri]::EscapeDataString($Url))'"
+  # An earlier run may have started it.
+  $site = Invoke-PnPSPRestMethod -Url $statusUrl
+  if ($site.SiteStatus -notin 1, 2) {
+    $language = (Get-PnPWeb -Includes Language).Language
+    $request = @{
+      Title = $Title; Url = $Url; Lcid = $(if ($language) { $language } else { 1033 }); WebTemplate = 'SITEPAGEPUBLISHING#0'
+      SiteDesignId = '00000000-0000-0000-0000-000000000000'; ShareByEmailEnabled = $false; Description = ''
+    }
+    $site = Invoke-PnPSPRestMethod -Method Post -Url '/_api/SPSiteManager/create' -Content (@{ request = $request } | ConvertTo-Json)
+  }
+  # 1 is still being made, 2 is ready, 3 is failed and 4 is that the address is taken.
+  for ($try = 1; $site.SiteStatus -ne 2; $try++) {
+    if ($site.SiteStatus -eq 4) { throw "SharePoint says $Url is already taken. Look for it in SharePoint admin center > Deleted sites. Restore it, or permanently delete it, then run this again." }
+    if ($site.SiteStatus -ne 1) { throw "SharePoint couldn't create $Url (status $($site.SiteStatus)). $($site.ErrorMessage) $byHand" }
+    if ($try -gt 90) { throw "SharePoint is still creating $Url after 15 minutes. It may finish by itself, so try again later. $byHand" }
+    if ($try % 6 -eq 0) { Write-Host "  Still being created by SharePoint ($($try / 6) min)..." }
+    Start-Sleep -Seconds 10
+    try {
+      $site = Invoke-PnPSPRestMethod -Url $statusUrl
+      # The status can stay at 1 after the site is ready, so look for the site itself too.
+      if ($site.SiteStatus -eq 1 -and (Find-Site $Url)) { break }
+    }
+    catch { Write-Verbose 'Asks again next time.' }
+  }
+  Write-Host '  Created.'
+}
+
 # Everyone in the organisation can add items, but only sees and edits their own.
 function Set-SubmitOnly([string] $ListId) {
   $everyone = "c:0-.f|rolemanager|spo-grid-all-users/$(Get-PnPTenantId)"
@@ -168,10 +204,9 @@ try {
   if (-not $titles.Contains($itUrl)) { $titles[$itUrl] = 'IT Support' }
   if (-not $titles.Contains($siteTeamUrl)) { $titles[$siteTeamUrl] = 'Site Team' }
   foreach ($url in $titles.Keys) {
-    $found = Get-PnPTenantSite -Filter "Url -like '$url'" | Where-Object { $_.Url.TrimEnd('/') -eq $url }
-    if ($found) { Write-Host "  Found: $url"; continue }
+    if (Find-Site $url) { Write-Host "  Found: $url"; continue }
     Write-Host "  Creating: $url"
-    New-PnPSite -Type CommunicationSite -Title $titles[$url] -Url $url | Out-Null
+    New-Site $titles[$url] $url
   }
 
   Write-Step 'Step 4 of 6: Lists, settings and staff'
