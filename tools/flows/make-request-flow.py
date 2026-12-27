@@ -20,7 +20,8 @@ def http(method,uri,after,body=None):
 SUBJ="coalesce(triggerOutputs()?['body/subject'],'')"; LOW=f"toLower({SUBJ})"; FROM="toLower(coalesce(triggerOutputs()?['body/from'],''))"
 # The apps' own emails start with [. Replies belong to a request or to an ordinary conversation. The rest are sent by machines.
 skip=[f"startsWith({LOW},'{x}')" for x in ('[','re:','automatic reply','out of office','undeliverable','accepted:','declined:','tentative:','canceled:','cancelled:')]
-skip+=[f"contains({SUBJ},' #'),contains({SUBJ},'] ')"]
+# In lower case so that the installer, which adds a site's name to this check in the replies flow, leaves it alone here.
+skip+=[f"contains({LOW},' #'),contains({LOW},'] ')"]
 cond="@and("+",".join(f"not({s})" for s in skip[:-1])+f",not(and({skip[-1]})),not(contains({FROM},'noreply')),not(contains({FROM},'no-reply')),not(startsWith({FROM},'postmaster@')))"
 trig=act("shared_office365","SharedMailboxOnNewEmailV2",{"mailboxAddress":"YOURMAILBOX","folderId":"Inbox","includeAttachments":True},
   recurrence={"frequency":"Minute","interval":5},splitOn="@triggerOutputs()?['body/value']",conditions=[{"expression":cond}]); del trig["runAfter"]
