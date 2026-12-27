@@ -48,6 +48,16 @@ export const MentionField: React.FC<IMentionFieldProps> = ({ label, placeholder,
   const [active, setActive] = React.useState(0);
   const box = React.useRef<HTMLDivElement>(null);
   const listId: string = React.useId();
+  // Where to put the cursor once a chosen name is in the box. Done before anything else can be typed.
+  const caret = React.useRef<number>();
+  React.useLayoutEffect(() => {
+    if (caret.current !== undefined) {
+      const input = box.current?.querySelector('textarea');
+      input?.focus();
+      input?.setSelectionRange(caret.current, caret.current);
+      caret.current = undefined;
+    }
+  }, [value]);
 
   const matches: IStaffMember[] = typed
     ? people.filter(p => p.name.toLowerCase().split(/\s+/).concat(p.name.toLowerCase()).some(part => part.indexOf(typed.text.toLowerCase()) === 0)).slice(0, 6)
@@ -67,11 +77,7 @@ export const MentionField: React.FC<IMentionFieldProps> = ({ label, placeholder,
     const before: string = `${value.substring(0, typed.start)}@${person.name} `;
     onChange(before + value.substring(typed.end).replace(/^ /, ''));
     setTyped(undefined);
-    window.setTimeout(() => {
-      const input = box.current?.querySelector('textarea');
-      input?.focus();
-      input?.setSelectionRange(before.length, before.length);
-    }, 0);
+    caret.current = before.length;
   };
 
   const onKeyDown = (event: React.KeyboardEvent): void => {

@@ -14,6 +14,7 @@ import type { IDeskRequest, IHelpdeskService, IStaffMember } from '../services/H
 import { LogRequest } from './LogRequest';
 import { Reports } from './Reports';
 import { RequestView } from './RequestView';
+import { isAfter, readStored, requestKey, store } from '../services/unread';
 import { useHoverMessage } from './useHoverMessage';
 import { Avatar, renderCaret, Status, timeAgo, toOptions } from './shared';
 
@@ -83,6 +84,18 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   const [sort, setSort] = React.useState(SORTS[0]);
   const [message, setMessage] = React.useState('');
   const hover = useHoverMessage(theme);
+  // Which replies this person has already opened, on this device. Colleagues still see them as new until they look too.
+  const readKey: string = `support-hub-helpdesk-read:${userEmail}`;
+  const [read, setRead] = React.useState(() => readStored<Record<string, string>>(() => localStorage, readKey) || {});
+  const isUnread = (request: IDeskRequest): boolean => {
+    const at: string | undefined = read[requestKey(request)];
+    return request.newReply && (!at || isAfter(request.modified, at));
+  };
+  const onRead = (request: IDeskRequest): void => {
+    const all: Record<string, string> = { ...(readStored<Record<string, string>>(() => localStorage, readKey) || {}), [requestKey(request)]: request.modified };
+    store(() => localStorage, readKey, all);
+    setRead(all);
+  };
 
   // The lists' addresses come from the settings, so wait for those first.
   const ready: boolean = !!settings;
@@ -160,7 +173,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   const myId: number | undefined = data?.staff.filter(s => s.email.toLowerCase() === userEmail.toLowerCase())[0]?.id;
   const source: IDeskRequest[] | undefined = view === RESOLVED ? resolved : queue;
   const text: string = search.trim().toLowerCase();
-  const shown: IDeskRequest[] | undefined = source && sortRequests(source.filter(r =>
+  const shown: IDeskRequest[] | undefined = source && sortRequests(source.map(r => ({ ...r, newReply: isUnread(r) })).filter(r =>
     inView(r, view, myId)
     && (category === ANY_CATEGORY || r.category === category)
     && (priority === ANY_PRIORITY || r.priority === priority)
@@ -231,7 +244,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
     if (openId !== undefined) {
       if (open && data && settings) {
         return (
-          <RequestView key={open.id} service={service} request={open} data={data} myId={myId} settings={settings} backLabel={view}
+          <RequestView key={open.id} service={service} request={open} isUnread={isUnread(open)} onRead={onRead} data={data} myId={myId} settings={settings} backLabel={view}
             onBack={() => go({})} onChanged={refresh}
             onPassedOn={text => { refresh().catch(() => undefined); go({}); setMessage(text); }} />
         );

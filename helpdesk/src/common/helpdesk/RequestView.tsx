@@ -22,6 +22,9 @@ export interface IRequestViewProps {
   myId: number | undefined;
   settings: IHubSettings;
   backLabel: string;
+  /** Whether this person has yet to see the latest reply. */
+  isUnread: boolean;
+  onRead: (request: IDeskRequest) => void;
   onBack: () => void;
   onChanged: () => Promise<void>;
   onPassedOn: (message: string) => void;
@@ -31,7 +34,7 @@ const NOTES_REFRESH_MS: number = 30000;
 const NOBODY: string = 'nobody';
 const withCurrent = (values: string[], current: string): string[] => !current || values.indexOf(current) !== -1 ? values : values.concat(current);
 
-export const RequestView: React.FC<IRequestViewProps> = ({ service, request, data, myId, settings, backLabel, onBack, onChanged, onPassedOn }) => {
+export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isUnread, onRead, data, myId, settings, backLabel, onBack, onChanged, onPassedOn }) => {
   const [entries, setEntries] = React.useState<IThreadEntry[]>();
   const [files, setFiles] = React.useState<IFileLink[]>([]);
   const [tab, setTab] = React.useState<'reply' | 'note'>('reply');
@@ -43,8 +46,14 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, dat
   const [warning, setWarning] = React.useState('');
   const [confirmPass, setConfirmPass] = React.useState(false);
   // Kept from when the request was opened, so the New label stays while it is being read.
-  const [hadReply, setHadReply] = React.useState(request.newReply);
-  React.useEffect(() => { if (request.newReply) { setHadReply(true); } }, [request.newReply]);
+  const [hadReply, setHadReply] = React.useState(isUnread);
+  React.useEffect(() => {
+    // Not until the conversation is on the screen.
+    if (isUnread && entries) {
+      setHadReply(true);
+      onRead(request);
+    }
+  }, [isUnread, entries, request, onRead]);
   const fileInput = React.useRef<HTMLInputElement>(null);
 
   const team = settings.teams[request.team];
