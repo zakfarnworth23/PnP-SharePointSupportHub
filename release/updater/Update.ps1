@@ -112,15 +112,21 @@ function Get-InstalledVersions($Tenant, $Apps) {
   $hub = Get-PnPTenantSite -Filter "Url -like '$hubUrl'" | Where-Object { $_.Url.TrimEnd('/') -eq $hubUrl }
   if ($catalog) {
     Connect-Site $catalog
+    # Get-PnPApp gives each app the ID of its file in the App Catalog, not the app's own, so find the files first.
+    $files = @()
+    try { $files = @(Get-PnPListItem -List "$((Find-List 'AppCatalog').Id)") } catch { Write-Verbose 'The names below still work.' }
     $found = @(Get-PnPApp -Scope Tenant)
     foreach ($key in 'panel', 'helpdesk') {
-      $app = $found | Where-Object { "$($_.Id)" -eq $Apps.$key.id } | Select-Object -First 1
+      $wanted = $Apps.$key
+      $ids = @($files | Where-Object { "$($_['FileLeafRef'])" -eq $wanted.package -or "$($_['AppProductID'])".Trim('{}') -eq $wanted.id } | ForEach-Object { "$($_['UniqueId'])" })
+      $app = $found | Where-Object { $ids -contains "$($_.Id)" -or $_.Title -eq $wanted.title } | Select-Object -First 1
       if ($app) { $installed[$key] = [version] "$($app.AppCatalogVersion)" }
     }
   }
-  if ($hub -and $installed['panel']) {
+  if ($hub) {
     Connect-Site $hubUrl
-    $installed.IsSetUp = [bool] (Find-List 'Lists/SupportHubSettings')
+    $installed.Started = [bool] (Find-List 'Lists/SupportHubSettings')
+    $installed.IsSetUp = $installed.Started -and [bool] $installed['panel']
     $installed.NewSites = @(Get-Sites | Where-Object { -not $_.SetUpAs -and $_.Name } | ForEach-Object { $_.Name })
   }
   return $installed
@@ -154,7 +160,8 @@ try {
 
   Write-Step 'Checking what is installed there'
   $installed = Get-InstalledVersions $tenant $latest.apps
-  if (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
+  if ($installed.Started -and -not $installed.IsSetUp) { Write-Host '  An earlier set-up here was not finished, so this finishes it. Everything already there is kept.' }
+  elseif (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
 
   $new = @()
   foreach ($key in 'panel', 'helpdesk') {

@@ -55,8 +55,8 @@ for (const app of APPS) {
   const readMe = `${app.name}/1 - READ ME FIRST.txt`;
   contents[readMe] = windows(contents[readMe].toString());
   const notes = readFileSync(join(root, `release/notes/${app.key}-${version}.txt`), 'utf8').trim().split(/\r?\n/);
-  const { id } = JSON.parse(readFileSync(join(folder, 'config/package-solution.json'), 'utf8')).solution;
-  released[app.key] = { id, name: app.name, version, notes, ...save(`${app.name.replace(/ /g, '-')}-${version}.zip`, contents) };
+  const { id, name: title } = JSON.parse(readFileSync(join(folder, 'config/package-solution.json'), 'utf8')).solution;
+  released[app.key] = { id, title, package: app.package, name: app.name, version, notes, ...save(`${app.name.replace(/ /g, '-')}-${version}.zip`, contents) };
 }
 
 const indent = (text, by) => text.replace(/^(?=.)/gm, by);
