@@ -1,9 +1,12 @@
 # Fetches the newest Support Hub versions and installs the ones you don't have.
-# Started by "UPDATE SUPPORT HUB (double-click me).cmd".
+# Started by install.ps1, which asks for the releases password.
 param([string] $BaseUrl = '__BASE_URL__')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $channel = '__CHANNEL__'
+# Taken out of the environment straight away, so that nothing this starts can see it.
+$headers = @{ Authorization = $env:SUPPORT_HUB_AUTHORIZATION }
+Remove-Item Env:SUPPORT_HUB_AUTHORIZATION -ErrorAction SilentlyContinue
 $settings = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Support Hub'
 $documents = [Environment]::GetFolderPath('MyDocuments')
 if (-not $documents) { $documents = $HOME }
@@ -19,7 +22,7 @@ function Get-Installed {
 function Get-App($App) {
   if ($App.file -notmatch '^[\w.-]+\.zip$') { throw "The release list has an unexpected file name: $($App.file)" }
   $zip = Join-Path ([IO.Path]::GetTempPath()) $App.file
-  Invoke-WebRequest "$BaseUrl/$($App.file)" -OutFile $zip
+  Invoke-WebRequest "$BaseUrl/$($App.file)" -Headers $headers -OutFile $zip
   $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
   if ($hash -ne $App.sha256) {
     Remove-Item -LiteralPath $zip
@@ -35,7 +38,7 @@ try {
   Write-Host "`nSUPPORT HUB UPDATER" -ForegroundColor Cyan
   if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
   if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
-  $latest = Invoke-RestMethod "$BaseUrl/latest.json"
+  $latest = Invoke-RestMethod "$BaseUrl/latest.json" -Headers $headers
   $installed = Get-Installed
 
   $new = @()

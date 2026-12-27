@@ -13,10 +13,16 @@ Two SharePoint Framework apps that share the same lists, and the releases site t
 
 | Branch | Site | For |
 | --- | --- | --- |
-| `stage` | https://releases.stage.farnworth.org.uk | Testing |
-| `prod` | https://releases.farnworth.org.uk | Live |
+| `stage` | https://releases.stage.pnp.farnworth.org.uk | Testing |
+| `prod` | https://releases.pnp.supporthub.farnworth.org.uk | Live. Not switched on yet |
 
-Vercel builds each branch when it is pushed (`vercel.json`). The build runs every test, and nothing is published if one fails.
+Vercel builds `stage` when it is pushed. The build runs every test, and nothing is published if one fails. Other branches are never built. To switch `prod` on, add `"prod": true` under `git.deploymentEnabled` in `vercel.json`.
+
+The addresses are in `release/apps.mjs`.
+
+### Password
+
+`middleware.js` asks for a password before Vercel serves anything except `install.ps1`, which is the script that asks for it. Set it as `RELEASES_PASSWORD` in the Vercel project's environment variables, at least 12 characters, then redeploy. Changing it signs everyone out. Without it, the site stays shut.
 
 To release a change:
 
@@ -29,7 +35,7 @@ To release a change:
 
 ## The updater
 
-`release/updater` is a small script that people keep. It reads `latest.json` from its site, downloads whatever is newer than what they have, checks it against the SHA-256 in `latest.json`, and runs that version's own installer. The stage site gives out an updater that uses stage.
+`install.ps1` asks for the password and starts `Update.ps1`. That reads `latest.json`, downloads whatever is newer than what you have, checks it against the SHA-256 in `latest.json`, and runs that version's own installer. The `.cmd` on the releases page does the same thing by double-click. The stage site's copies use stage.
 
 The installers run as a Global Administrator, so anyone who can push to this repository, or change its Vercel project, can run code as one. Keep two-factor sign-in on for both, and protect `prod`.
 

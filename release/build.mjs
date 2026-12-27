@@ -5,14 +5,15 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
-import { APPS } from './apps.mjs';
+import { APPS, SITES } from './apps.mjs';
+import { page } from './page.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const site = join(root, 'site');
 // Vercel sets this. Only the prod branch is production; everything else is for testing.
 const live = process.env.VERCEL_ENV === 'production';
 const channel = live ? 'live' : 'test';
-const baseUrl = live ? 'https://releases.farnworth.org.uk' : 'https://releases.stage.farnworth.org.uk';
+const baseUrl = SITES[channel];
 
 const files = {};
 const addFolder = (from, to, into) => {
@@ -50,38 +51,40 @@ for (const app of APPS) {
   released[app.key] = { name: app.name, version, notes, ...save(`${app.name.replace(/ /g, '-')}-${version}.zip`, contents) };
 }
 
-const updater = {};
-addFolder(join(root, 'release/updater'), 'Support Hub Updater', updater);
-const script = 'Support Hub Updater/Files/Update.ps1';
-updater[script] = Buffer.from(updater[script].toString().replace('__BASE_URL__', baseUrl).replace('__CHANNEL__', channel));
-updater['Support Hub Updater/READ ME.txt'] = windows(updater['Support Hub Updater/READ ME.txt'].toString());
-const updaterFile = save('Support-Hub-Updater.zip', updater);
+const fill = name => readFileSync(join(root, 'release/updater', name), 'utf8').replace(/__BASE_URL__/g, baseUrl).replace(/__CHANNEL__/g, channel);
+writeFileSync(join(site, 'install.ps1'), fill('install.ps1'));
+writeFileSync(join(site, 'Update.ps1'), fill('Update.ps1'));
+const command = live ? 'Support-Hub.cmd' : 'Support-Hub-TEST.cmd';
+writeFileSync(join(site, command), windows(fill('support-hub.cmd')));
 
 writeFileSync(join(site, 'latest.json'), JSON.stringify({ channel, released: new Date().toISOString(), apps: released }, undefined, 2));
 
-const card = (title, summary, file, extra = '') => `<section><h2>${title}</h2><p>${summary}</p>${extra}<p><a class="button" href="/${file.file}">Download</a></p></section>`;
-writeFileSync(join(site, 'index.html'), `<!doctype html>
-<html lang="en-GB">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex">
-<title>Support Hub releases${live ? '' : ' (test)'}</title>
-<style>
-:root{color-scheme:light dark;--page:#fff;--text:#242424;--sub:#5c5c5c;--line:#e5e5e5;--accent:#03787c;--on:#fff}
-@media (prefers-color-scheme:dark){:root{--page:#1f1f1f;--text:#f5f5f5;--sub:#b8b8b8;--line:#3d3d3d;--accent:#4fb0b4;--on:#101414}}
-body{max-width:680px;margin:0 auto;padding:48px 24px;font:16px/24px "Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--page)}
-h1{margin:0 0 8px;font-size:30px;line-height:38px;font-weight:600}h2{margin:0;font-size:20px;font-weight:600}p{margin:8px 0;color:var(--sub)}
-section{padding:24px 0;border-top:1px solid var(--line)}ul{margin:8px 0;padding-left:20px}a{color:var(--accent)}
-.button{display:inline-block;padding:8px 20px;font-weight:600;text-decoration:none;color:var(--on);background:var(--accent);border-radius:2px}
-.test{padding:12px 16px;color:#7a4100;background:#fdebcf;border-radius:4px}
-</style>
-</head>
-<body>
-<h1>Support Hub releases</h1>
-${live ? '' : `<p class="test">These are test versions. The live ones are at <a href="https://releases.farnworth.org.uk">releases.farnworth.org.uk</a>.</p>`}
-${card('Updater', 'Download this once. Each time you run it, it fetches and installs the newest versions.', updaterFile)}
-${APPS.map(app => released[app.key]).map((r, i) => card(`${r.name} ${r.version}`, APPS[i].summary, r, `<ul>${r.notes.map(n => `<li>${escape(n)}</li>`).join('')}</ul>`)).join('\n')}
-<section><p>Developed by <a href="https://www.farnworth.org.uk">Zak Farnworth</a></p></section>
-</body>
-</html>
-`);
-console.log(`Made the ${channel} site: ${Object.keys(files).join(', ')}`);
+const line = `irm ${baseUrl}/install.ps1 | iex`;
+writeFileSync(join(site, 'index.html'), page(`Support Hub releases${live ? '' : ' (test)'}`, `<h1>Support Hub releases</h1>
+${live ? '' : `<p class="test">These are test versions, and they install on whichever SharePoint you sign in to. The live ones will be at <a href="${SITES.live}">${SITES.live.replace('https://', '')}</a>.</p>`}
+<section>
+<h2>Install or update</h2>
+<p>Both ways ask for this site’s password, show what is new, and ask before they change anything.</p>
+<h3>Download and double-click</h3>
+<p>Keep the file. You can use it for every update.</p>
+<p><a class="button" href="/${command}" download>Download ${command}</a></p>
+<h3>Or paste this into PowerShell</h3>
+<div class="line"><code id="line">${line}</code><button class="button" type="button" id="copy">Copy</button></div>
+</section>
+${APPS.map(app => [app, released[app.key]]).map(([app, r]) => `<section>
+<h2>${r.name} ${r.version}</h2>
+<p>${app.summary}</p>
+<ul>${r.notes.map(n => `<li>${escape(n)}</li>`).join('')}</ul>
+<p><a href="/${r.file}">Download the zip</a> to install it by hand.</p>
+</section>`).join('\n')}
+<section><p>Developed by <a href="https://www.farnworth.org.uk">Zak Farnworth</a>. <a href="/sign-out">Sign out</a></p></section>
+<script>
+document.getElementById('copy').onclick = function () {
+  var button = this;
+  navigator.clipboard.writeText(document.getElementById('line').textContent).then(function () {
+    button.textContent = 'Copied';
+    setTimeout(function () { button.textContent = 'Copy'; }, 2000);
+  });
+};
+</script>`));
+console.log(`Made the ${channel} site for ${baseUrl}: ${Object.keys(files).join(', ')}`);
