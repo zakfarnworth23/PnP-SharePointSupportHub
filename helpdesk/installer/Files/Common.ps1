@@ -216,15 +216,32 @@ function Get-ClientId {
   return $clientId
 }
 
-# Uploads an app to the App Catalog and turns it on for all sites.
-function Publish-App([string] $FileName) {
+# The address of the App Catalog. If there isn't one, asks for it to be created and waits until SharePoint shows it.
+function Get-Catalog {
   Connect-Site $adminUrl
   $catalog = Get-PnPTenantAppCatalogUrl
   while (-not $catalog) {
     Write-Host '  Your organisation has no App Catalog yet. Open SharePoint admin center > More features > Apps > Open. That creates it.'
+    Write-Host "  The admin center is at $adminUrl"
     if (-not (Confirm-Yes 'Have you done that?')) { throw 'An App Catalog is needed. Create it, then run the installer again.' }
-    $catalog = Get-PnPTenantAppCatalogUrl
+    Write-Host '  Waiting for SharePoint to show it. This can take a few minutes, and carries on by itself...'
+    for ($try = 1; -not $catalog -and $try -le 40; $try++) {
+      if ($try -gt 1) { Start-Sleep -Seconds 30 }
+      # Reconnects each time, because PnP keeps the first answer for as long as it is connected.
+      try {
+        Connect-PnPOnline -Url $adminUrl -ClientId $clientId -Interactive -PersistLogin:$script:rememberSignIn -WarningAction SilentlyContinue
+        $catalog = Get-PnPTenantAppCatalogUrl
+      }
+      catch { Write-Verbose 'Asks again next time.' }
+      if (-not $catalog -and $try % 4 -eq 0) { Write-Host "  Still waiting ($($try / 2) min)..." }
+    }
   }
+  return $catalog
+}
+
+# Uploads an app to the App Catalog and turns it on for all sites.
+function Publish-App([string] $FileName) {
+  $catalog = Get-Catalog
   Connect-Site $catalog
   Add-PnPApp -Path (Join-Path $PSScriptRoot $FileName) -Scope Tenant -Publish -SkipFeatureDeployment -Overwrite | Out-Null
   Write-Host '  Uploaded and turned on for all sites.'
