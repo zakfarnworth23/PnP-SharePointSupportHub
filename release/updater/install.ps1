@@ -1,10 +1,12 @@
-# Installs or updates Support Hub. Run it with: irm __BASE_URL__/install.ps1 | iex
-# It works in the PowerShell that comes with Windows. It asks for the releases password, then fetches and starts the updater.
+# Installs or updates Support Hub. Run it in PowerShell 7 with: irm __BASE_URL__/install.ps1 | iex
+# On a PC without PowerShell 7, the one in Windows (5.1) can run this too, and it installs 7. So keep this and
+# Update.ps1 to what 5.1 supports.
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   $baseUrl = '__BASE_URL__'
-  $folder = $null
+  # Settings for every request to the releases site. Update.ps1 uses these and the functions below too.
+  $web = @{ UseBasicParsing = $true }
 
   # Every reason behind an error. "See inner exception" on its own doesn't help anyone.
   function Get-Reason($ErrorRecord) {
@@ -20,8 +22,10 @@
     for ($attempt = 1; ; $attempt++) {
       try { return & $Action }
       catch {
-        if ($_.Exception.Response -or $attempt -ge 4) { throw }
+        if ($_.Exception.Response -or $attempt -ge 6) { throw }
         Write-Host '  The connection to the releases site dropped. Trying again...' -ForegroundColor Yellow
+        # Some networks have trouble with TLS 1.3, which PowerShell 7 may choose. 1.2 is just as widely accepted.
+        if ($PSVersionTable.PSVersion.Major -ge 6) { $web['SslProtocol'] = 'Tls12' }
         Start-Sleep -Seconds 3
       }
     }
@@ -44,15 +48,12 @@
       if (-not $pwsh) { throw 'PowerShell 7 could not be found. Install it from the Microsoft Store, then run this again.' }
     }
 
-    $folder = Join-Path ([IO.Path]::GetTempPath()) "support-hub-$([Guid]::NewGuid())"
-    New-Item $folder -ItemType Directory | Out-Null
-    $script = Join-Path $folder 'Update.ps1'
     for ($try = 1; ; $try++) {
       $typed = Read-Host 'Releases password' -AsSecureString
       $password = (New-Object System.Net.NetworkCredential('', $typed)).Password
       $authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("releases:$password"))
       try {
-        Invoke-WithRetry { Invoke-WebRequest "$baseUrl/Update.ps1" -Headers @{ Authorization = $authorization } -OutFile $script -UseBasicParsing }
+        $updater = Invoke-WithRetry { Invoke-RestMethod "$baseUrl/Update.ps1" -Headers @{ Authorization = $authorization } @web }
         break
       }
       catch {
@@ -65,15 +66,9 @@
       }
     }
 
-    # Handed over this way so that it isn't on a command line, where other programs could see it.
-    $env:SUPPORT_HUB_AUTHORIZATION = $authorization
-    & $pwsh -NoProfile -ExecutionPolicy Bypass -File $script
+    & ([scriptblock]::Create($updater)) -Authorization $authorization -PowerShell7 $pwsh
   }
   catch {
     Write-Host "`nSTOPPED: $(Get-Reason $_)" -ForegroundColor Red
-  }
-  finally {
-    Remove-Item Env:SUPPORT_HUB_AUTHORIZATION -ErrorAction SilentlyContinue
-    if ($folder -and (Test-Path -LiteralPath $folder)) { Remove-Item -LiteralPath $folder -Recurse -Force }
   }
 }

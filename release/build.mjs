@@ -70,7 +70,7 @@ ${live ? '' : `<p class="test">These are test versions, and they install on whic
 <h3>Download and double-click</h3>
 <p>Keep the file. You can use it for every update.</p>
 <p><a class="button" href="/${command}" download>Download ${command}</a></p>
-<h3>Or paste this into PowerShell</h3>
+<h3>Or paste this into PowerShell 7</h3>
 <div class="line"><code id="line">${line}</code><button class="button" type="button" id="copy">Copy</button></div>
 </section>
 <section>
