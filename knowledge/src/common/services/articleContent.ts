@@ -44,6 +44,33 @@ function chosenWidth(box: Element): string {
   return width > 0 && natural > 0 && width < natural ? String(Math.round(width)) : percentage > 0 && percentage < 100 ? `${Math.max(1, Math.round(percentage))}%` : '';
 }
 
+const isBlank = (element: Element): boolean =>
+  !(element.textContent || '').replace(/[\s\u00a0\u200b\ufeff]/g, '') && !element.querySelector('img, figure, table, hr, [data-imageurl]');
+
+/** Wider than this, there isn't room for text beside a picture. */
+const WIDEST_BESIDE: number = 420;
+const BLANK_LINE: number = 36;
+
+/**
+ * In the editor, text goes beside a picture on the left or right. People who want it underneath press Enter until it gets there,
+ * so enough blank lines after a picture to do that mean underneath.
+ */
+function isBeside(box: Element): boolean {
+  const align: Align | undefined = toAlign(box.getAttribute('data-alignment'));
+  const width: number = Number(box.getAttribute('data-width')) || 0;
+  if ((align !== 'left' && align !== 'right') || !width || width > WIDEST_BESIDE) {
+    return false;
+  }
+  let blanks: number = 0;
+  let next: Element | null = box.nextElementSibling;
+  while (next && isBlank(next)) {
+    blanks++;
+    next = next.nextElementSibling;
+  }
+  const height: number = Number(box.getAttribute('data-height')) || width;
+  return !!next && blanks * BLANK_LINE < height * 0.6;
+}
+
 /** The address if it's safe to show a picture from, or empty. */
 function pictureUrl(value: string | null | undefined, site: string): string { // eslint-disable-line @rushstack/no-new-null
   try {
@@ -64,7 +91,8 @@ export function cleanHtml(html: string, site: string): string {
     image.setAttribute('alt', box.getAttribute('data-alttext') || box.getAttribute('data-alt') || '');
     image.setAttribute('width', chosenWidth(box));
     const figure: HTMLElement = document.createElement('figure');
-    figure.setAttribute('align', toAlign(box.getAttribute('data-alignment')) || '');
+    // Told apart from an ordinary position by the word before it, until it has been cleaned.
+    figure.setAttribute('align', `${isBeside(box) ? 'beside-' : ''}${toAlign(box.getAttribute('data-alignment')) || ''}`);
     const address: string | null = box.getAttribute('data-linkurl');
     if (address) {
       const link: HTMLAnchorElement = document.createElement('a');
@@ -99,15 +127,18 @@ export function cleanHtml(html: string, site: string): string {
   });
   // The editor leaves blank lines, mostly around pictures. The design has its own spacing, so they only make big gaps.
   Array.from(clean.querySelectorAll('p, h2, h3, h4, h5')).forEach(element => {
-    if (!(element.textContent || '').replace(/[\s\u00a0\u200b\ufeff]/g, '') && !element.querySelector('img, figure, table, hr')) { element.remove(); }
+    if (isBlank(element)) { element.remove(); }
   });
   Array.from(clean.querySelectorAll('[width]')).forEach(element => {
     if (element.tagName !== 'IMG' || !/^\d{1,4}%?$/.test(element.getAttribute('width') || '')) { element.removeAttribute('width'); }
   });
   Array.from(clean.querySelectorAll<HTMLElement>('[align]')).forEach(element => {
-    const align: Align | undefined = toAlign(element.getAttribute('align'));
+    const value: string = element.getAttribute('align') || '';
+    const align: Align | undefined = toAlign(value.replace(/^beside-/, ''));
     element.removeAttribute('align');
-    if (align) { element.style.textAlign = align; }
+    if (align && element.tagName === 'FIGURE' && /^beside-/.test(value)) {
+      element.setAttribute('data-beside', align);
+    } else if (align) { element.style.textAlign = align; }
   });
   Array.from(clean.querySelectorAll('a')).forEach(link => {
     link.setAttribute('target', '_blank');

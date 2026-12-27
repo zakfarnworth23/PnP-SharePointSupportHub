@@ -560,6 +560,34 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
     margin: 16px 0;
   }
 
+  > div {
+    display: flow-root;
+  }
+
+  // A picture with text beside it.
+  figure[data-beside] {
+    max-width: 60%;
+    margin: 4px 24px 12px 0;
+    float: left;
+
+    + h2,
+    + h3,
+    + p {
+      margin-top: 0;
+    }
+  }
+
+  figure[data-beside="right"] {
+    margin: 4px 0 12px 24px;
+    float: right;
+  }
+
+  // Keeps the numbers clear of the picture.
+  figure[data-beside] ~ ol,
+  figure[data-beside] ~ ul {
+    display: flow-root;
+  }
+
   figcaption {
     font-size: 13px;
     line-height: 18px;
@@ -631,6 +659,14 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   margin-top: 28px;
   padding-top: 20px;
   border-top: 1px solid var(--hub-line);
+}
+
+@container (max-width: 480px) {
+  .articleBody figure[data-beside] {
+    max-width: 100%;
+    margin: 16px 0;
+    float: none;
+  }
 }
 
 @container (max-width: 760px) {

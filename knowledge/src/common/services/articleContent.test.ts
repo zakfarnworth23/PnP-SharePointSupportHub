@@ -44,6 +44,23 @@ it('keeps the size and position a picture was given in the editor', () => {
   expect(webPart({ alignment: 'Center', resizeCoefficient: 1, resizeDesiredWidth: 930 })).toMatchObject({ width: undefined, align: 'center' });
 });
 
+it('puts text beside a picture where the editor does', () => {
+  const beside = (attributes: string, after: string): string | null | undefined => {
+    const holder: HTMLDivElement = document.createElement('div');
+    holder.innerHTML = cleanHtml(`<div data-imageurl="/a.png" data-imagenaturalwidth="600" ${attributes}></div>${after}`, SITE);
+    expect(holder.innerHTML).not.toContain('beside-');
+    return holder.querySelector('figure')?.getAttribute('data-beside');
+  };
+  const small: string = 'data-width="155" data-height="155"';
+  expect(beside(`data-alignment="Left" ${small}`, '<h2>Next</h2>')).toBe('left');
+  expect(beside(`data-alignment="Right" ${small}`, '<p>&nbsp;</p><h2>Next</h2>')).toBe('right');
+  // Blank lines were used to push the text underneath.
+  expect(beside(`data-alignment="Left" ${small}`, `${'<p>&nbsp;</p>'.repeat(5)}<h2>Next</h2>`)).toBeNull();
+  expect(beside(`data-alignment="Center" ${small}`, '<h2>Next</h2>')).toBeNull();
+  expect(beside('data-alignment="Left" data-width="600"', '<h2>Next</h2>')).toBeNull();
+  expect(beside(`data-alignment="Left" ${small}`, '')).toBeNull();
+});
+
 it('leaves out blank lines, but nothing with something in it', () => {
   const clean: string = cleanHtml('<p>One</p><p>&nbsp;</p><div data-imageurl="/a.png"></div><p><br></p><p><span>\u200b </span></p><h2> </h2><h2>Next</h2><p><img src="/b.png"></p><p>0</p>', SITE);
   const holder: HTMLDivElement = document.createElement('div');
