@@ -122,14 +122,14 @@ export const Manage: React.FC<IManageProps> = ({ service, area, articles, onNew,
                 const count = votes[article.id];
                 return (
                   <tr key={article.id}>
-                    <td><a href={article.url}>{article.title}</a>{reason(article) && <span className={styles.small}>Needs changes: {reason(article)}</span>}</td>
+                    <td><a href={article.url} data-interception="off">{article.title}</a>{reason(article) && <span className={styles.small}>Needs changes: {reason(article)}</span>}</td>
                     <td>{article.topic || <span className={styles.muted}>No topic</span>}</td>
                     <td>{article.status}{article.published && article.status !== 'Published' && <span className={styles.small}>The last version is still published</span>}</td>
                     <td className={styles.day}><span>{formatDay(article.modified)}</span><span className={styles.small}>{article.editor}</span></td>
                     <td>{count ? `${count.yes} of ${count.yes + count.no} said yes` : <span className={styles.muted}>No answers yet</span>}</td>
                     <td>
                       <div className={styles.actions}>
-                        <a href={`${article.url}?Mode=Edit`} aria-label={`Edit ${article.title}`}>Edit</a>
+                        <a data-interception="off" href={`${article.pageUrl}?Mode=Edit`} aria-label={`Edit ${article.title}`}>Edit</a>
                         {(article.status === 'Draft' || article.status === 'Sent back') && (
                           <button type="button" className={styles.linkButton} disabled={!!busy} onClick={() => { publish(article).catch(() => undefined); }}>
                             {busy === article.id ? 'Sending…' : area.needsApproval ? 'Send for approval' : 'Publish'}

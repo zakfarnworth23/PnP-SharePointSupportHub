@@ -1,6 +1,6 @@
 import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import { isColour } from '../theme';
-import type { ArticleStatus, IArea, IArticle, IKnowledgeService, ITopic } from './IKnowledgeService';
+import { shorten, type ArticleStatus, type IArea, type IArticle, type IKnowledgeService, type ITopic } from './IKnowledgeService';
 import type { IServiceContext } from './SupportHubService';
 
 export const DEFAULT_PORTAL_URL: string = '/sites/KnowledgeBase';
@@ -159,12 +159,14 @@ export class KnowledgeService implements IKnowledgeService {
         id: item.Id,
         area: area.key,
         title: item.Title || item.FileLeafRef.replace(/\.aspx$/i, ''),
-        summary: (item.Description || '').trim(),
+        summary: shorten(item.Description || ''),
+        description: item.Description || '',
         keywords: item.KbKeywords || '',
         topicId: item.KbTopicId || 0,
         topic: item.KbTopic?.Title || '',
         featured: !!item.KbFeatured,
-        url: new URL(area.siteUrl).origin + item.FileRef.split('/').map(encodeURIComponent).join('/'),
+        url: this.getPortalUrl({ area: area.key, article: String(item.Id) }),
+        pageUrl: new URL(area.siteUrl).origin + item.FileRef.split('/').map(encodeURIComponent).join('/'),
         path: item.FileRef,
         created: item.Created,
         modified: item.Modified,

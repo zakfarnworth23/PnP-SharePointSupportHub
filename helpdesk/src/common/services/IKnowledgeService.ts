@@ -35,14 +35,20 @@ export interface IArticle {
   id: number;
   area: string;
   title: string;
+  /** Short enough for a list. */
   summary: string;
+  /** All of its description, for searching. */
+  description: string;
   /** Other words people might search for. */
   keywords: string;
   topicId: number;
   topic: string;
   featured: boolean;
+  /** Where to read it, in the portal. */
   url: string;
-  /** Its address without the site, for changing it. */
+  /** The SharePoint page it's written in. */
+  pageUrl: string;
+  /** That page's address without the site, for changing it. */
   path: string;
   created: string;
   modified: string;
@@ -121,7 +127,7 @@ export function findArticles(articles: IArticle[], text: string, suggest: boolea
   return articles.map(article => {
     const fields: { words: string[]; worth: number }[] = [
       { words: wordsIn(article.title), worth: 5 }, { words: wordsIn(article.keywords), worth: 4 },
-      { words: wordsIn(article.topic), worth: 2 }, { words: wordsIn(article.summary), worth: 2 }
+      { words: wordsIn(article.topic), worth: 2 }, { words: wordsIn(article.description), worth: 2 }
     ];
     let score: number = 0;
     let found: number = 0;
@@ -139,6 +145,17 @@ export function findArticles(articles: IArticle[], text: string, suggest: boolea
     .filter(({ found, score }) => found > 0 && (suggest ? score >= 1.5 : found / wanted.length >= 0.5))
     .sort((a, b) => b.score - a.score || a.article.title.localeCompare(b.article.title))
     .map(({ article }) => article);
+}
+
+const SHORT: number = 110;
+/**
+ * The start of a description. If nobody writes one, SharePoint uses the beginning of the article, with its headings run into
+ * the text, so only the first sentence is worth showing.
+ */
+export function shorten(description: string): string {
+  const text: string = description.replace(/\s+/g, ' ').trim();
+  const sentence: string = /^.{15,}?[.!?](?=\s|$)/.exec(text)?.[0] || text;
+  return sentence.length <= SHORT ? sentence : `${sentence.substring(0, SHORT).replace(/\s+\S*$/, '').replace(/[,;:.]+$/, '')}…`;
 }
 
 /** How an article is put into a message. LinkText and the emails turn it into a link. */

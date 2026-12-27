@@ -13,7 +13,7 @@ const Results: React.FC<{ articles: IArticle[] }> = ({ articles }) => (
   <ul className={styles.helpResults}>
     {articles.map(article => (
       <li key={`${article.area}-${article.id}`}>
-        <a href={article.url} target="_blank" rel="noopener noreferrer">{article.title}</a>
+        <a href={article.url} data-interception="off" target="_blank" rel="noopener noreferrer">{article.title}</a>
         {article.summary && <span>{article.summary}</span>}
       </li>
     ))}

@@ -1,6 +1,6 @@
 jest.mock('@microsoft/sp-http', () => ({ SPHttpClient: { configurations: { v1: {} } } }));
 import type { IServiceContext } from './SupportHubService';
-import { findArticles, readArticles, samePage, type IArea, type IArticle } from './IKnowledgeService';
+import { findArticles, readArticles, samePage, shorten, type IArea, type IArticle } from './IKnowledgeService';
 import { KnowledgeAdminService, withTitle } from './KnowledgeAdminService';
 import { readStatus } from './KnowledgeService';
 
@@ -50,7 +50,7 @@ const WAITING = page(3, { OData__UIVersionString: '0.2', OData__ModerationStatus
 const LOOK: Answer = ['KnowledgeSettings', { value: [] }];
 
 const article = (id: number, title: string, more: Partial<IArticle> = {}): IArticle => ({
-  id, area: 'it', title, summary: '', keywords: '', topicId: 0, topic: '', featured: false, url: `https://contoso/${id}`, path: '', created: '', modified: '', editor: '', editorId: 0, version: '1.0',
+  id, area: 'it', title, summary: '', description: more.summary || '', pageUrl: '', keywords: '', topicId: 0, topic: '', featured: false, url: `https://contoso/${id}`, path: '', created: '', modified: '', editor: '', editorId: 0, version: '1.0',
   status: 'Published', published: true, ...more
 });
 
@@ -90,6 +90,13 @@ it('reads links and pages safely', () => {
     .toEqual(['Published', 'Draft', 'Published', 'Sent back', 'Waiting for approval', 'Draft']);
 });
 
+it('shortens SharePoint’s own descriptions', () => {
+  expect(shorten('We are aware of issues with Printing. Here is a KB guide for how to fix it. What you’ll see The message or what u...')).toBe('We are aware of issues with Printing.');
+  expect(shorten('No. This one is about scanning.')).toBe('No. This one is about scanning.');
+  expect(shorten(`${'word '.repeat(60)}`)).toMatch(/^(word ){21}word…$/);
+  expect(shorten('')).toBe('');
+});
+
 describe('KnowledgeAdminService', () => {
   it('only shows areas this person can open, and treats a mistyped audience as private', async () => {
     const { service } = setup([
@@ -113,6 +120,9 @@ describe('KnowledgeAdminService', () => {
     const { service } = setup([['Lists/KnowledgeAreas', { value: [ROW] }], ['/items?', { value: [
       page(1, { FileRef: '/sites/KnowledgeBase-it-help/SitePages/Templates/How-to.aspx' }), page(2, { FileLeafRef: 'Home.aspx' }), WAITING, page(4, { OData__UIVersionString: '2.1', OData__ModerationStatus: 3 })
     ] }], ['SitePages', pages(APPROVE)]]);
+    expect((await service.getArticles(await area(service)))[0]).toMatchObject({
+      url: `${SITE}/SitePages/Help.aspx?area=KnowledgeBase-it-help&article=3`, pageUrl: `${SITE}-it-help/SitePages/Article-3.aspx`
+    });
     expect((await service.getArticles(await area(service))).map(a => [a.id, a.status, a.published])).toEqual([[3, 'Waiting for approval', false], [4, 'Draft', true]]);
     expect(await service.getTemplates(await area(service))).toEqual([{ id: 1, name: 'Article 1' }]);
   });

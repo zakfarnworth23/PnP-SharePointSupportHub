@@ -1,6 +1,6 @@
 {
   "name": "support-hub-knowledge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "engines": {
     "node": ">=22.14.0 <23.0.0 || >=24.0.0 <25.0.0 || >=26.0.0 <27.0.0"
@@ -22,7 +22,8 @@
     "@microsoft/sp-webpart-base": "1.24.2",
     "@microsoft/sp-lodash-subset": "1.24.2",
     "@microsoft/sp-office-ui-fabric-core": "1.24.2",
-    "@microsoft/sp-http": "1.24.2"
+    "@microsoft/sp-http": "1.24.2",
+    "dompurify": "3.5.2"
   },
   "devDependencies": {
     "@microsoft/eslint-plugin-spfx": "1.24.2",

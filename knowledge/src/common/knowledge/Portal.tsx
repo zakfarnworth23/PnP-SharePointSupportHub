@@ -10,6 +10,7 @@ import { usePolling } from '../components/usePolling';
 import { findArticles, samePage, type IArea, type IArticle, type ITopic } from '../services/IKnowledgeService';
 import { DEFAULT_SETTINGS, explainLoadError, type ISupportHubService } from '../services/ISupportHubService';
 import type { IKnowledgeAdminService } from '../services/KnowledgeAdminService';
+import { ArticleView } from './ArticleView';
 import { Manage, NewArticle } from './Manage';
 import { SearchBox } from './SearchBox';
 import { Settings } from './Settings';
@@ -23,10 +24,11 @@ export interface IPortalProps {
   version: string;
 }
 
-type View = 'home' | 'topic' | 'search' | 'articles' | 'approvals' | 'settings';
+type View = 'home' | 'article' | 'topic' | 'search' | 'articles' | 'approvals' | 'settings';
 interface IPlace {
   view: View;
   topic?: number;
+  article?: number;
   text?: string;
 }
 
@@ -38,8 +40,9 @@ const VIEWS: View[] = ['home', 'topic', 'search', 'articles', 'approvals', 'sett
 function readAddress(): IPlace & { area: string; isNew: boolean; title: string } {
   const query: URLSearchParams = new URLSearchParams(window.location.search);
   const view: View = query.get('view') as View;
+  const article: number = Number(query.get('article')) || 0;
   return {
-    area: query.get('area') || '', view: VIEWS.indexOf(view) !== -1 ? view : 'home', topic: Number(query.get('topic')) || undefined,
+    area: query.get('area') || '', view: article ? 'article' : VIEWS.indexOf(view) !== -1 ? view : 'home', article: article || undefined, topic: Number(query.get('topic')) || undefined,
     text: query.get('q') || undefined, isNew: query.get('new') === '1', title: query.get('title') || ''
   };
 }
@@ -47,9 +50,9 @@ function readAddress(): IPlace & { area: string; isNew: boolean; title: string }
 /** Keeps the address up to date, so that refreshing or sharing it comes back to the same place. */
 function writeAddress(area: string, place: IPlace): void {
   const url: URL = new URL(window.location.href);
-  ['area', 'view', 'topic', 'q', 'new', 'title'].forEach(name => url.searchParams.delete(name));
+  ['area', 'view', 'topic', 'article', 'q', 'new', 'title'].forEach(name => url.searchParams.delete(name));
   url.searchParams.set('area', area);
-  if (place.view !== 'home') { url.searchParams.set('view', place.view); }
+  if (place.article) { url.searchParams.set('article', String(place.article)); } else if (place.view !== 'home') { url.searchParams.set('view', place.view); }
   if (place.topic) { url.searchParams.set('topic', String(place.topic)); }
   if (place.text) { url.searchParams.set('q', place.text); }
   window.history.replaceState(window.history.state, '', url.href);
@@ -57,7 +60,7 @@ function writeAddress(area: string, place: IPlace): void {
 
 const ArticleList: React.FC<{ articles: IArticle[]; describe: (article: IArticle) => string }> = ({ articles, describe }) => (
   <ul className={styles.list}>
-    {articles.map(article => <li key={article.id}><a href={article.url}>{article.title}</a><span className={styles.small}>{describe(article)}</span></li>)}
+    {articles.map(article => <li key={article.id}><a href={article.url} data-interception="off">{article.title}</a><span className={styles.small}>{describe(article)}</span></li>)}
   </ul>
 );
 
@@ -140,7 +143,7 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
   const renderHome = (topics: ITopic[]): React.ReactElement => {
     const used: ITopic[] = topics.filter(t => articles.some(a => a.topicId === t.id));
     const popular: IArticle[] = articles.filter(a => a.featured)
-      .concat(mostRead.map(url => articles.filter(a => samePage(a.url, url))[0]).filter(Boolean))
+      .concat(mostRead.map(url => articles.filter(a => samePage(a.pageUrl, url))[0]).filter(Boolean))
       .filter((a, index, list) => list.indexOf(a) === index).slice(0, ON_HOME);
     const isNew = (a: IArticle): boolean => Date.now() - new Date(a.created).getTime() < NEW_FOR_MS;
     const recent: IArticle[] = articles.slice().sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, ON_HOME);
@@ -175,7 +178,7 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
 
   const renderSearch = (): React.ReactElement => {
     const found: IArticle[] = findArticles(articles, place.text || '');
-    const more: IArticle[] = (inside || []).map(url => articles.filter(a => samePage(a.url, url))[0]).filter((a, index, list) => a && list.indexOf(a) === index && found.indexOf(a) === -1);
+    const more: IArticle[] = (inside || []).map(url => articles.filter(a => samePage(a.pageUrl, url))[0]).filter((a, index, list) => a && list.indexOf(a) === index && found.indexOf(a) === -1);
     return (
       <>
         <button type="button" className={styles.back} onClick={() => go({ view: 'home' })}><Icon name="back" size={16} /> {area!.name}</button>
@@ -213,7 +216,18 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
     </>
   );
 
+  const renderArticle = (current: IArea): React.ReactElement => {
+    const article: IArticle | undefined = all.filter(a => a.id === place.article)[0];
+    return article
+      ? <ArticleView service={service} area={current} article={article} articles={all} settings={settings} onHome={() => go({ view: 'home' })}
+          onTopic={() => go({ view: 'topic', topic: article.topicId })} onChanged={async text => { await load(); setMessage(text); }} />
+      : <p>This article isn’t here any more, or you can’t open it. <button type="button" className={styles.linkButton} onClick={() => go({ view: 'home' })}>Back to {current.name}</button></p>;
+  };
+
   const renderView = (current: IArea, { topics }: { topics: ITopic[] }): React.ReactElement => {
+    if (place.view === 'article') {
+      return renderArticle(current);
+    }
     if (place.view === 'articles' && current.canWrite) {
       return <Manage service={service} area={current} topics={topics} articles={all} onNew={() => setWriting(true)} onChanged={async text => { await load(); setMessage(text); }} />;
     }

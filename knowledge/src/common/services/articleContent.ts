@@ -1,0 +1,113 @@
+import DOMPurify from 'dompurify';
+
+/** Part of an article, in the order it's read. */
+export type IArticleBlock =
+  | { kind: 'text'; html: string }
+  | { kind: 'picture'; url: string; alt: string; caption: string }
+  | { kind: 'line' }
+  /** Something that only SharePoint's own page can show, such as a video. */
+  | { kind: 'other'; name: string };
+
+export interface IHeading {
+  id: string;
+  text: string;
+}
+
+const PICTURE: string = 'd1d91016-032f-456d-98a4-721247c305e8';
+const LINE: string = '2161a1c6-db61-4731-b97c-3cdb303f7cbb';
+const SPACE: string = '8654b779-4886-46d4-8ffb-b5ed960ee986';
+const FOOTER: string = '3f8a06d4-6c92-4e17-a5b8-d07e419c2b63';
+
+interface IControl {
+  controlType?: number;
+  innerHTML?: string;
+  webPartId?: string;
+  position?: { zoneIndex?: number; sectionIndex?: number; controlIndex?: number };
+  webPartData?: {
+    title?: string;
+    properties?: { altText?: string; imageSource?: string };
+    serverProcessedContent?: { imageSources?: Record<string, string>; searchablePlainTexts?: Record<string, string> };
+  };
+}
+
+/** The address if it's safe to show a picture from, or empty. */
+function pictureUrl(value: string | null | undefined, site: string): string { // eslint-disable-line @rushstack/no-new-null
+  try {
+    const url: URL = new URL(value || '', site);
+    return value && url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Only formatting, links and pictures are kept. Anyone who can write an article can put anything in a page's text. */
+export function cleanHtml(html: string, site: string): string {
+  const body: HTMLElement = new DOMParser().parseFromString(html, 'text/html').body;
+  // SharePoint keeps pictures inside text as empty boxes, and fills them in on its own page.
+  Array.from(body.querySelectorAll('[data-imageurl]')).forEach(box => {
+    const image: HTMLImageElement = document.createElement('img');
+    image.setAttribute('src', box.getAttribute('data-imageurl') || '');
+    image.setAttribute('alt', box.getAttribute('data-alttext') || box.getAttribute('data-alt') || '');
+    box.replaceWith(image);
+  });
+  const clean: DocumentFragment | null = DOMPurify.sanitize(body.innerHTML, {
+    ALLOWED_TAGS: ['p', 'br', 'h2', 'h3', 'h4', 'h5', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol', 'li', 'a', 'blockquote', 'pre', 'code',
+      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'figure', 'figcaption', 'img', 'span', 'div', 'hr'],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'start', 'colspan', 'rowspan'],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM_FRAGMENT: true
+  });
+  if (!clean) {
+    return '';
+  }
+  Array.from(clean.querySelectorAll('img')).forEach(image => {
+    const url: string = pictureUrl(image.getAttribute('src'), site);
+    if (url) { image.setAttribute('src', url); image.setAttribute('loading', 'lazy'); } else { image.remove(); }
+  });
+  Array.from(clean.querySelectorAll('a')).forEach(link => {
+    link.setAttribute('target', '_blank');
+    link.setAttribute('rel', 'noopener noreferrer');
+  });
+  const holder: HTMLDivElement = document.createElement('div');
+  holder.appendChild(clean);
+  return holder.innerHTML;
+}
+
+/** Reads what SharePoint keeps for a page. Columns are put one after another. */
+export function readContent(canvas: string | undefined, site: string): { blocks: IArticleBlock[]; headings: IHeading[] } {
+  const controls: IControl[] = JSON.parse(canvas || '[]');
+  const at = ({ position = {} }: IControl): number[] => [position.zoneIndex || 0, position.sectionIndex || 0, position.controlIndex || 0];
+  const headings: IHeading[] = [];
+  const blocks: IArticleBlock[] = [];
+  controls.slice().sort((a, b) => {
+    const [x, y] = [at(a), at(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  }).forEach(control => {
+    if (control.controlType === 4) {
+      const holder: HTMLDivElement = document.createElement('div');
+      holder.innerHTML = cleanHtml(control.innerHTML || '', site);
+      Array.from(holder.querySelectorAll('h2')).forEach(heading => {
+        const text: string = (heading.textContent || '').trim();
+        if (text) {
+          heading.id = `article-part-${headings.length + 1}`;
+          headings.push({ id: heading.id, text });
+        }
+      });
+      if ((holder.textContent || '').trim() || holder.querySelector('img')) { blocks.push({ kind: 'text', html: holder.innerHTML }); }
+    } else if (control.controlType === 3) {
+      const id: string = (control.webPartId || '').toLowerCase();
+      const data = control.webPartData || {};
+      const content = data.serverProcessedContent || {};
+      const url: string = id === PICTURE ? pictureUrl(content.imageSources?.imageSource || data.properties?.imageSource, site) : '';
+      if (url) {
+        blocks.push({ kind: 'picture', url, alt: data.properties?.altText || '', caption: content.searchablePlainTexts?.captionText || '' });
+      } else if (id === LINE) {
+        blocks.push({ kind: 'line' });
+      } else if (id !== FOOTER && id !== SPACE && id !== PICTURE) {
+        blocks.push({ kind: 'other', name: data.title || 'Something else' });
+      }
+    }
+  });
+  return { blocks, headings };
+}

@@ -614,22 +614,35 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
 }
 
 .helpResults {
-  margin: 0;
+  margin: 0 0 10px;
   padding: 0;
   list-style: none;
 
   li {
-    padding: 6px 0;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--hub-line);
+
+    &:last-child {
+      border-bottom: 0;
+    }
   }
 
   a {
+    display: block;
+    font-weight: 600;
+    text-decoration: none;
     color: var(--hub-accent);
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   span {
     display: block;
-    font-size: 12px;
-    line-height: 16px;
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 18px;
     color: var(--hub-subtext);
   }
 }

@@ -460,7 +460,169 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   border-radius: 4px;
 }
 
+.article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 56px;
+
+  h1 {
+    margin: 10px 0 6px;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+    overflow-wrap: anywhere;
+  }
+
+  aside {
+    h2 {
+      margin-bottom: 6px;
+      font-size: 15px;
+      line-height: 22px;
+    }
+
+    section {
+      margin-bottom: 28px;
+    }
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      padding: 5px 0;
+    }
+  }
+}
+
+.crumbs,
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--hub-subtext);
+}
+
+.byline {
+  margin-bottom: 20px !important;
+}
+
+.articleBody {
+  margin-top: 20px;
+  font-size: 15px;
+  line-height: 24px;
+  overflow-wrap: break-word;
+
+  h2 {
+    margin: 28px 0 8px;
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  h3,
+  h4,
+  h5 {
+    margin: 20px 0 6px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0 0 12px;
+  }
+
+  ul,
+  ol {
+    margin: 0 0 12px;
+    padding-left: 24px;
+  }
+
+  li {
+    padding: 3px 0;
+  }
+
+  li p {
+    margin: 0;
+  }
+
+  a {
+    text-decoration: underline;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--hub-line);
+  }
+
+  figure {
+    margin: 16px 0;
+  }
+
+  figcaption {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--hub-subtext);
+  }
+
+  blockquote {
+    margin: 16px 0;
+    padding: 14px 18px;
+    background: var(--hub-tint);
+    border-radius: 4px;
+  }
+
+  pre {
+    padding: 12px 14px;
+    overflow-x: auto;
+    font: 13px/20px Consolas, monospace;
+    background: var(--hub-tint);
+  }
+
+  table {
+    display: block;
+    max-width: 100%;
+    margin: 12px 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px solid var(--hub-line);
+  }
+
+  hr {
+    margin: 24px 0;
+    border: 0;
+    border-top: 1px solid var(--hub-line);
+  }
+}
+
+.elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--hub-line);
+  border-radius: 4px;
+}
+
+.helped {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hub-line);
+}
+
 @container (max-width: 760px) {
+  .article {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
   .topics {
     grid-template-columns: minmax(0, 1fr);
   }

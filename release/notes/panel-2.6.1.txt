@@ -1,3 +1,4 @@
+Help articles in the search are shorter and easier to read
 Finds help articles, if you have the Knowledge Base: search on the home page, and suggestions as you type a subject
 Links in replies can be clicked
 Sites no longer disappear from the form after the connection drops

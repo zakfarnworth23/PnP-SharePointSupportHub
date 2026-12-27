@@ -1,3 +1,5 @@
+Articles open in the Knowledge Base itself, with their contents and related articles at the side
+Shorter summaries in lists and searches
 A portal with search at the top, topics, and popular and new articles
 Areas with their own access: IT help for everyone, and Internal IT for the people you choose
 Write articles in SharePoint from templates, which you can change
