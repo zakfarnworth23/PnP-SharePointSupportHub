@@ -574,3 +574,9 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   color: var(--hub-accent);
   background: var(--hub-on-accent);
 }
+
+.addCc .linkButton,
+.details .linkButton {
+  min-height: 0;
+  padding: 0;
+}

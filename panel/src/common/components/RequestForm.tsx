@@ -46,6 +46,7 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
   const [error, setError] = React.useState('');
   // Set once the request is in the list, so a retry only resends the email.
   const [saved, setSaved] = React.useState<ISavedRequest>();
+  const [addCc, setAddCc] = React.useState(false);
   const [emailed, setEmailed] = React.useState(true);
   const [showRequired, setShowRequired] = React.useState(false);
   const [choices, setChoices] = React.useState<IFormChoices>();
@@ -164,6 +165,9 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
       )}
 
       <TextField label="Your name" value={userName} readOnly />
+      {addCc
+        ? <PeopleField service={service} value={answers.cc} exclude={[userEmail]} disabled={locked} autoFocus onChange={cc => update({ cc })} />
+        : <div className={styles.addCc}><button type="button" className={styles.linkButton} disabled={locked} onClick={() => setAddCc(true)}>Add CC</button></div>}
       {manySites && sites?.length === 0 && (
         <MessageBar messageBarType={MessageBarType.warning}>You can’t send requests to {team.sentenceName} for any site yet. Ask them to give you access.</MessageBar>
       )}
@@ -197,8 +201,6 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
         errorMessage={missing(answers.subject)} onChange={(_, value) => update({ subject: value || '' })} />
       <TextField label="What’s the problem?" required multiline rows={4} resizable={false} value={answers.description} disabled={locked}
         errorMessage={missing(answers.description)} onChange={(_, value) => update({ description: value || '' })} />
-
-      <PeopleField service={service} label="Copy in (optional)" value={answers.cc} exclude={[userEmail]} disabled={locked} onChange={cc => update({ cc })} />
 
       <div>
         <div className={styles.fieldLabel}>Attachments</div>

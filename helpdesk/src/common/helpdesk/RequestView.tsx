@@ -7,7 +7,7 @@ import { DefaultButton, PrimaryButton } from '@fluentui/react/lib/Button';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './Helpdesk.module.scss';
 import { Icon } from '../components/Icons';
-import { PeopleField } from '../components/PeopleField';
+import { listNames, PeopleField, useNames } from '../components/PeopleField';
 import { usePolling } from '../components/usePolling';
 import { formatSize, MAX_TOTAL_BYTES, readAttachment, totalSize, type IAttachment } from '../services/attachments';
 import { isAudioVisual, PRIORITIES, RESOLVED, siteName, type IHubSettings, type TeamKey } from '../services/ISupportHubService';
@@ -47,6 +47,8 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
   const [error, setError] = React.useState('');
   const [warning, setWarning] = React.useState('');
   const [replyToAll, setReplyToAll] = React.useState(true);
+  const [editCc, setEditCc] = React.useState(false);
+  const nameOf = useNames(service, request.cc);
   const [confirmPass, setConfirmPass] = React.useState(false);
   // Kept from when the request was opened, so the New label stays while it is being read.
   const [hadReply, setHadReply] = React.useState(isUnread);
@@ -238,7 +240,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
                 placeholder={`Type a note. Only ${team.name} can see it. Type @ to email someone in your team about it.`} />}
           {tab === 'reply' && request.cc.length > 0 && (
             <div className={styles.recipients}>
-              <Checkbox label={`Reply to all: ${firstName} and ${request.cc.join(', ')}`} checked={replyToAll} disabled={busy} onChange={(_, checked) => setReplyToAll(!!checked)} />
+              <Checkbox label={`Also send to ${listNames(request.cc.map(nameOf))}`} checked={replyToAll} disabled={busy} onChange={(_, checked) => setReplyToAll(!!checked)} />
             </div>
           )}
           {tab === 'reply' && attachments.length > 0 && (
@@ -295,10 +297,19 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
           <dt>From</dt><dd>{request.reporter.name}<br /><a href={`mailto:${request.reporter.email}`}>{request.reporter.email}</a></dd>
           {place && <><dt>Site</dt><dd>{place}</dd></>}
           <dt>Location</dt><dd>{request.location}</dd>
+          <dt>CC</dt>
+          <dd>
+            {request.cc.map(address => <div key={address} title={address}>{nameOf(address)}</div>)}
+            <button type="button" className={styles.linkButton} aria-expanded={editCc} onClick={() => setEditCc(!editCc)}>{editCc ? 'Done' : request.cc.length ? 'Change' : 'Add'}</button>
+          </dd>
+          {editCc && (
+            <dd className={styles.editCc}>
+              <PeopleField service={service} value={request.cc} exclude={[request.reporter.email]} disabled={busy} hideLabel autoFocus
+                onChange={cc => { run(() => service.setCc(request, cc), 'The people copied in couldn’t be changed. Try again.').catch(() => undefined); }} />
+            </dd>
+          )}
           <dt>Sent</dt><dd>{formatDate(request.created)}</dd>
         </dl>
-        <PeopleField service={service} label="Copied in" value={request.cc} exclude={[request.reporter.email]} disabled={busy}
-          onChange={cc => { run(() => service.setCc(request, cc), 'The people copied in couldn’t be changed. Try again.').catch(() => undefined); }} />
         {history.length > 0 && (
           <>
             <h3>History</h3>

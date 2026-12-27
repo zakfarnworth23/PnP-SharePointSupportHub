@@ -6,7 +6,7 @@ import { Dialog, DialogFooter, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
-import { PeopleField } from './PeopleField';
+import { PeopleField, useNames } from './PeopleField';
 import { FILTERS, matchesFilter, RESOLVED, siteName } from '../services/ISupportHubService';
 import type { IHubSettings, ISupportHubService, ITeam, ITrackedRequest, IUpdate, RequestFilter, TeamKey } from '../services/ISupportHubService';
 import { isAfter, lastSeen, requestKey } from '../services/unread';
@@ -48,6 +48,8 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
   const [flagged, setFlagged] = React.useState<string[]>([]);
   const current = React.useRef(request);
   current.current = request;
+  const [editCc, setEditCc] = React.useState(false);
+  const nameOf = useNames(service, request.cc);
   const [confirmClose, setConfirmClose] = React.useState(false);
   const [reason, setReason] = React.useState('');
   const [seenBefore] = React.useState(() => lastSeen(userEmail, request));
@@ -134,10 +136,16 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
         <dt>Location</dt><dd>{request.location}</dd>
         <dt>Category</dt><dd>{request.category}{request.equipment && ` (${request.equipment})`}</dd>
         <dt>Problem</dt><dd>{request.description}</dd>
+        <dt>CC</dt>
+        <dd title={request.cc.join(', ')}>{request.cc.map(nameOf).join(', ')}{request.cc.length > 0 && ' '}
+          <button type="button" className={styles.linkButton} aria-expanded={editCc} onClick={() => setEditCc(!editCc)}>{editCc ? 'Done' : request.cc.length ? 'Change' : 'Add'}</button>
+        </dd>
       </dl>
 
-      <PeopleField service={service} label="Copied in" value={request.cc} exclude={[userEmail]} disabled={posting}
-        onChange={cc => { changeCc(cc).catch(() => undefined); }} />
+      {editCc && (
+        <PeopleField service={service} value={request.cc} exclude={[userEmail]} disabled={posting} hideLabel autoFocus
+          onChange={cc => { changeCc(cc).catch(() => undefined); }} />
+      )}
 
       {request.status !== RESOLVED && (
         <DefaultButton className={styles.submit} text="Close this request" disabled={posting} onClick={() => setConfirmClose(true)} />

@@ -119,7 +119,7 @@ export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, sites, s
         errorMessage={missing(answers.subject)} onChange={(_, value) => update({ subject: value || '' })} />
       <TextField label="What’s the problem?" required multiline rows={4} resizable={false} value={answers.description} disabled={saving}
         errorMessage={missing(answers.description)} onChange={(_, value) => update({ description: value || '' })} />
-      <PeopleField service={service} label="Copy in (optional)" value={answers.cc} exclude={person ? [person.email] : []} disabled={saving} onChange={cc => update({ cc })} />
+      <PeopleField service={service} value={answers.cc} exclude={person ? [person.email] : []} disabled={saving} onChange={cc => update({ cc })} />
       {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
       <div className={styles.formButtons}>
         <PrimaryButton type="submit" text={saving ? 'Saving…' : 'Log request'} disabled={saving} />
