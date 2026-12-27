@@ -15,6 +15,8 @@ export const FLOWS = ['IT Support', 'Site Team'].flatMap(team => {
   return [
     { name: `${team}: receive replies`, main: true, summary: 'puts people’s email replies into the Helpdesk conversation, from the team’s shared mailbox',
       from: `helpdesk/flow/${id}-Email-Replies-shared.zip`, file: `${id}-receive-replies.zip` },
+    { name: `${team}: new requests from email`, main: true, summary: 'turns new emails to the team’s shared mailbox into requests, if they are from your own domains',
+      from: `helpdesk/flow/${id}-New-Requests.zip`, file: `${id}-new-requests-from-email.zip` },
     { name: `${team}: receive replies, own mailbox`, summary: 'use this instead if the team’s address is one person’s own mailbox',
       from: `helpdesk/flow/${id}-Email-Replies-own.zip`, file: `${id}-receive-replies-own-mailbox.zip` },
     { name: `${team}: send emails`, summary: 'only needed if people change requests in the SharePoint list instead of the Helpdesk',

@@ -93,6 +93,8 @@ function Get-Tenant {
   }
   if ($apps -notcontains $saved['ClientId']) { $saved['ClientId'] = "$($apps | Select-Object -First 1)" }
   $saved['EntraTenant'] = $domain
+  # Whose emails count as internal, for the flow that turns emails into requests.
+  $saved['Domains'] = @($organisation.verifiedDomains.name | Where-Object { $_ -and $_ -notlike '*.mail.onmicrosoft.com' })
   Save-Answers
   return @{ Name = $name; Organisation = $organisation.displayName; Person = $me.userPrincipalName; ClientId = $saved['ClientId'] }
 }

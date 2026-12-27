@@ -36,6 +36,11 @@ STEP 3: TURN ON EMAIL REPLIES (optional)
     Shared mailbox    the account also needs access to that mailbox
     Someone's own     that person must import it, signed in as themselves
 
+  "receive replies" puts answers to the Helpdesk's emails into the conversation.
+  "new requests from email" turns any other email to the shared mailbox into a
+  request, and emails the person its number. Only people with an account on your own
+  domains can do that. Everything else stays in the mailbox.
+
   People can then answer any email the Helpdesk sends them, and their reply appears
   in the conversation as plain text, without the quoted emails. Files attached to a
   reply stay in the mailbox.

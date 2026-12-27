@@ -182,7 +182,11 @@ function Set-FlowPackage([string] $Team, [string] $Template, [string] $Kind, [st
       $reader = [System.IO.StreamReader]::new($entry.Open())
       $json = $reader.ReadToEnd()
       $reader.Dispose()
-      $json = $json -replace '"dataset":"https://[^"]*"', """dataset"":""$SiteUrl""" -replace '"table":"[^"]*"', """table"":""$listId"""
+      $json = $json -replace '"dataset":"https://[^"]*"', """dataset"":""$SiteUrl""" -replace '"table":"[^"@]*"', """table"":""$listId"""
+      # In the flow for new emails, the site and the domains are in steps of their own.
+      $domains = @(if ($saved['Domains']) { $saved['Domains'] } elseif ($Mailbox) { ($Mailbox -split '@')[-1] })
+      $json = $json.Replace('https://YOURTENANT.sharepoint.com/sites/SupportHub', $SiteUrl)
+      $json = $json.Replace('"YOURDOMAIN"', (($domains | ForEach-Object { $_ | ConvertTo-Json }) -join ','))
       $json = $json.Replace('YOURMAILBOX', $Mailbox)
       if ($Site.Key) {
         # The site's name is in the subject of its emails, so that two sites can share a mailbox.

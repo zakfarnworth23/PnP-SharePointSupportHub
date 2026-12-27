@@ -88,11 +88,11 @@ ${live ? '' : `<p class="test">These are test versions, and they install on whic
 </section>
 <section>
 <h2>Power Automate flows</h2>
-<p>You need the first two, one for each team.</p>
+<p>Two for each team. Use both, or only receive replies if you don’t want new emails to become requests.</p>
 <ul>${FLOWS.filter(f => f.main).map(flowLink).join('')}</ul>
 <p>Most people don’t need these:</p>
 <ul>${FLOWS.filter(f => !f.main).map(flowLink).join('')}</ul>
-<p>Go to <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). After importing one, edit it: choose your own Support Hub site wherever it says YOURTENANT, and your mailbox where it says YOURMAILBOX. In the send emails ones, choose the list too. Then save it and turn it on.</p>
+<p>Go to <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). After importing one, edit it: choose your own Support Hub site wherever it says YOURTENANT, and your mailbox where it says YOURMAILBOX. In the new requests ones, those are in the first steps, with your domains where it says YOURDOMAIN. In the send emails ones, choose the list too. Then save it and turn it on.</p>
 </section>
 ${APPS.map(app => [app, released[app.key]]).map(([app, r]) => `<section>
 <h2>${r.name} ${r.version}</h2>

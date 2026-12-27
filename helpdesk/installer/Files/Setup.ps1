@@ -10,6 +10,13 @@ function Add-ReplyFlow([string] $Team, [string] $SiteUrl, [string] $ListUrl, [st
   Set-FlowPackage $Team "$($Team -replace ' ', '-')-Email-Replies-$kind.zip" 'receive replies' $SiteUrl $ListUrl $Mailbox $Site
 }
 
+# The flow that turns new emails into requests. Somebody's own mailbox gets emails about other things, so it's only for shared
+# ones. A site that uses the main address doesn't get one, because nothing in an email says which site it's about.
+function Add-NewRequestFlow([string] $Team, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox, [string] $MainMailbox, $Site) {
+  if (-not $shared -or ($Site.Key -and $Mailbox -eq $MainMailbox)) { return }
+  Set-FlowPackage $Team "$($Team -replace ' ', '-')-New-Requests.zip" 'new requests from email' $SiteUrl $ListUrl $Mailbox $Site
+}
+
 # Adds what the Helpdesk needs to one team's list for one site, and its private notes list. Existing requests are not changed.
 function Add-HelpdeskParts([string] $Team, [string] $ListUrl, [string] $NotesUrl, $Site) {
   $list = Find-List "$ListUrl$($Site.Path)"
@@ -130,12 +137,16 @@ try {
   Connect-Site $itUrl
   foreach ($site in $sites) {
     Add-HelpdeskParts 'IT Support' 'Lists/SupportHubRequests' 'Lists/ITSupportNotes' $site
-    Add-ReplyFlow 'IT Support' $itUrl 'Lists/SupportHubRequests' $(if ($site.ITEmail) { $site.ITEmail } else { $current['ITSupportEmail'] }) $site
+    $mailbox = if ($site.ITEmail) { $site.ITEmail } else { $current['ITSupportEmail'] }
+    Add-ReplyFlow 'IT Support' $itUrl 'Lists/SupportHubRequests' $mailbox $site
+    Add-NewRequestFlow 'IT Support' $itUrl 'Lists/SupportHubRequests' $mailbox $current['ITSupportEmail'] $site
   }
   Connect-Site $siteTeamUrl
   foreach ($site in $sites) {
     Add-HelpdeskParts 'Site Team' 'Lists/SiteTeamRequests' 'Lists/SiteTeamNotes' $site
-    Add-ReplyFlow 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $(if ($site.SiteTeamEmail) { $site.SiteTeamEmail } else { $current['SiteTeamEmail'] }) $site
+    $mailbox = if ($site.SiteTeamEmail) { $site.SiteTeamEmail } else { $current['SiteTeamEmail'] }
+    Add-ReplyFlow 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $mailbox $site
+    Add-NewRequestFlow 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $mailbox $current['SiteTeamEmail'] $site
   }
 
   Write-Step 'Step 3 of 5: Uploading the Helpdesk app'
@@ -156,7 +167,7 @@ try {
     $todo | ForEach-Object { Write-Host "  - $_" }
   }
   Write-Host "Open it at: $hubUrl/SitePages/Helpdesk.aspx"
-  Write-Host 'For email replies, import the two flows from the Flows folder and turn them on. See the READ ME.'
+  Write-Host 'For email replies, and to turn new emails into requests, import the flows from the Flows folder and turn them on. See the READ ME.'
 }
 catch {
   $failed = $true
