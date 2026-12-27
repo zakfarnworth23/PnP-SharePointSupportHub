@@ -16,6 +16,8 @@ export interface IHeading {
 const PICTURE: string = 'd1d91016-032f-456d-98a4-721247c305e8';
 const LINE: string = '2161a1c6-db61-4731-b97c-3cdb303f7cbb';
 const SPACE: string = '8654b779-4886-46d4-8ffb-b5ed960ee986';
+/** The title at the top of the page, which SharePoint calls Banner. The portal shows the title itself, so only a picture is wanted from it. */
+const TITLE_AREA: string = 'cbe7b0a9-3504-44dd-a3a3-0e5cacd07788';
 const FOOTER: string = '3f8a06d4-6c92-4e17-a5b8-d07e419c2b63';
 
 interface IControl {
@@ -99,12 +101,12 @@ export function readContent(canvas: string | undefined, site: string): { blocks:
       const id: string = (control.webPartId || '').toLowerCase();
       const data = control.webPartData || {};
       const content = data.serverProcessedContent || {};
-      const url: string = id === PICTURE ? pictureUrl(content.imageSources?.imageSource || data.properties?.imageSource, site) : '';
+      const url: string = id === PICTURE || id === TITLE_AREA ? pictureUrl(content.imageSources?.imageSource || data.properties?.imageSource, site) : '';
       if (url) {
         blocks.push({ kind: 'picture', url, alt: data.properties?.altText || '', caption: content.searchablePlainTexts?.captionText || '' });
       } else if (id === LINE) {
         blocks.push({ kind: 'line' });
-      } else if (id !== FOOTER && id !== SPACE && id !== PICTURE) {
+      } else if ([FOOTER, SPACE, PICTURE, TITLE_AREA].indexOf(id) === -1) {
         blocks.push({ kind: 'other', name: data.title || 'Something else' });
       }
     }

@@ -1,3 +1,4 @@
+Articles no longer show a “Banner” link at the top. That was SharePoint’s own title
 Articles open in the Knowledge Base itself, with their contents and related articles at the side
 Shorter summaries in lists and searches
 A portal with search at the top, topics, and popular and new articles

@@ -30,6 +30,15 @@ it('keeps formatting, links and pictures', () => {
     + '<img src="https://contoso.sharepoint.com/sites/a/pic.png" alt="A menu" loading="lazy">');
 });
 
+it('leaves out SharePoint’s own title, except for its picture', () => {
+  // As SharePoint keeps it.
+  const title = (imageSources: Record<string, string>): string => JSON.stringify([part('cbe7b0a9-3504-44dd-a3a3-0e5cacd07788', 1, {
+    title: 'Banner', properties: { title: 'Test Article', imageSourceType: 4, layoutType: 'FullWidthImage' }, serverProcessedContent: { htmlStrings: {}, searchablePlainTexts: {}, imageSources, links: {} }
+  }), text('<p>One</p>', 2)]);
+  expect(readContent(title({}), SITE).blocks).toEqual([{ kind: 'text', html: '<p>One</p>' }]);
+  expect(readContent(title({ imageSource: '/sites/a/top.jpg' }), SITE).blocks[0]).toEqual({ kind: 'picture', url: 'https://contoso.sharepoint.com/sites/a/top.jpg', alt: '', caption: '' });
+});
+
 it('reads a page in order, without the footer, and lists its headings', () => {
   const { blocks, headings } = readContent(JSON.stringify([
     part('3f8a06d4-6c92-4e17-a5b8-d07e419c2b63', 9), text('<h2>What to do</h2><p>Two</p><h2> </h2>', 2), text('<p>One</p>', 1), text('<p>&nbsp;</p>', 3),
