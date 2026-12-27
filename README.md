@@ -13,7 +13,7 @@ Two SharePoint Framework apps that share the same lists, and the releases site t
 
 | Branch | Site | For |
 | --- | --- | --- |
-| `stage` | https://releases.stage.pnp.farnworth.org.uk | Testing |
+| `stage` | https://releases.stage.pnp.supporthub.farnworth.org.uk | Testing |
 | `prod` | https://releases.pnp.supporthub.farnworth.org.uk | Live. Not switched on yet |
 
 Vercel builds `stage` when it is pushed. The build runs every test, and nothing is published if one fails. Other branches are never built. To switch `prod` on, add `"prod": true` under `git.deploymentEnabled` in `vercel.json`.

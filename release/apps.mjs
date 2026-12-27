@@ -6,7 +6,7 @@ export const APPS = [
 /** Where each branch is published. The downloads have the address written into them, so change it here if it moves. */
 export const SITES = {
   live: 'https://releases.pnp.supporthub.farnworth.org.uk',
-  test: 'https://releases.stage.pnp.farnworth.org.uk'
+  test: 'https://releases.stage.pnp.supporthub.farnworth.org.uk'
 };
 
 /** The blank flows on the releases page. The installers make copies that are filled in for the person's own sites. */
