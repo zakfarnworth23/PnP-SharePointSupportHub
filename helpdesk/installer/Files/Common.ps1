@@ -242,8 +242,24 @@ function Get-Catalog {
 # Uploads an app to the App Catalog and turns it on for all sites.
 function Publish-App([string] $FileName) {
   $catalog = Get-Catalog
-  Connect-Site $catalog
-  Add-PnPApp -Path (Join-Path $PSScriptRoot $FileName) -Scope Tenant -Publish -SkipFeatureDeployment -Overwrite | Out-Null
+  for ($try = 1; ; $try++) {
+    try {
+      Connect-Site $catalog
+      # The upload looks the address up again from here. A new App Catalog doesn't know its own address for a while.
+      if (-not (Get-PnPTenantAppCatalogUrl)) { throw 'The new App Catalog is not ready yet.' }
+      Add-PnPApp -Path (Join-Path $PSScriptRoot $FileName) -Scope Tenant -Publish -SkipFeatureDeployment -Overwrite | Out-Null
+      break
+    }
+    catch {
+      if ($_.Exception.Message -notmatch 'webFullUrl|catalog|not found|not exist|unavailable|40[34]|50[0-9]') { throw }
+      if ($try -ge 40) { throw "The App Catalog still isn't ready after 20 minutes. Try again in an hour. $($_.Exception.Message)" }
+      if ($try -eq 1) { Write-Host '  The App Catalog is not ready for apps yet. Waiting for it, which can take a few minutes if it is new...' }
+      elseif ($try % 4 -eq 0) { Write-Host "  Still waiting ($($try / 2) min)..." }
+      # A new connection, because PnP keeps the first answer for as long as it is connected.
+      $script:connectedTo = ''
+      Start-Sleep -Seconds 30
+    }
+  }
   Write-Host '  Uploaded and turned on for all sites.'
 }
 

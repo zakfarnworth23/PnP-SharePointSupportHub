@@ -298,7 +298,12 @@ try {
   if (-not $updateOnly) {
   Invoke-Optional 'Side panel: in the App Catalog site, open the Tenant Wide Extensions list and check that SupportHubPanel is there and not disabled.' {
     $isPanel = { "$($_['TenantWideExtensionComponentId'])".Trim('{}') -eq $panelId }
-    $extensions = "$((Find-List 'Lists/TenantWideExtensions').Id)"
+    for ($try = 1; $try -le 20; $try++) {
+      $extensions = "$((Find-List 'Lists/TenantWideExtensions').Id)"
+      if ($extensions) { break }
+      if ($try -eq 1) { Write-Host '  Waiting for the App Catalog to finish setting itself up...' }
+      Start-Sleep -Seconds 15
+    }
     if (-not $extensions) { throw 'The Tenant Wide Extensions list was not found.' }
     for ($try = 1; $try -le 3; $try++) {
       $extension = Get-PnPListItem -List $extensions | Where-Object $isPanel
