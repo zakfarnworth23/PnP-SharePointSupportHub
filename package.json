@@ -1,0 +1,12 @@
+{
+  "name": "support-hub-suite",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "install:apps": "npm ci --prefix panel --no-audit --no-fund && npm ci --prefix helpdesk --no-audit --no-fund",
+    "check": "node release/check.mjs",
+    "release": "node release/check.mjs && node release/build.mjs"
+  },
+  "devDependencies": { "fflate": "0.8.2" }
+}

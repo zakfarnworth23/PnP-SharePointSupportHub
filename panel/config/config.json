@@ -1,0 +1,26 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "support-hub-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/supportHub/SupportHubWebPart.js",
+          "manifest": "./src/webparts/supportHub/SupportHubWebPart.manifest.json"
+        }
+      ]
+    },
+    "support-hub-panel-application-customizer": {
+      "components": [
+        {
+          "entrypoint": "./lib/extensions/supportHubPanel/SupportHubPanelApplicationCustomizer.js",
+          "manifest": "./src/extensions/supportHubPanel/SupportHubPanelApplicationCustomizer.manifest.json"
+        }
+      ]
+    }
+  },
+  "externals": {},
+  "localizedResources": {
+    "SupportHubWebPartStrings": "lib/webparts/supportHub/loc/{locale}.js"
+  }
+}

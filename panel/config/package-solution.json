@@ -1,0 +1,51 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "support-hub-client-side-solution",
+    "id": "934fd8f3-5a37-4b9c-b731-6a1441d7274c",
+    "version": "2.2.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "developer": {
+      "name": "Support Hub",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Support Hub side panel for SharePoint and Teams"
+      },
+      "longDescription": {
+        "default": "A right-hand side panel with IT Support and Site Team request forms, and request tracking."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "Support Hub side panel",
+        "description": "Adds the Support Hub side panel to SharePoint pages.",
+        "id": "40385b3d-7c6d-443e-a7cb-86b17fb8e8ed",
+        "version": "2.2.0.0",
+        "assets": {
+          "elementManifests": [
+            "elements.xml",
+            "ClientSideInstance.xml"
+          ]
+        }
+      }
+    ],
+    "webApiPermissionRequests": [
+      {
+        "resource": "Microsoft Graph",
+        "scope": "Mail.Send"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/support-hub.sppkg"
+  }
+}

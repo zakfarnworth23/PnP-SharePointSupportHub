@@ -1,0 +1,316 @@
+import * as React from 'react';
+import { Spinner } from '@fluentui/react/lib/Spinner';
+import { Checkbox } from '@fluentui/react/lib/Checkbox';
+import { Dropdown } from '@fluentui/react/lib/Dropdown';
+import { PrimaryButton } from '@fluentui/react/lib/Button';
+import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
+import { ThemeProvider } from '@fluentui/react/lib/Theme';
+import styles from './Helpdesk.module.scss';
+import { Icon } from '../components/Icons';
+import { useHub } from '../components/useHub';
+import { usePolling } from '../components/usePolling';
+import { RESOLVED, WAITING, type IFormChoices, type TeamKey } from '../services/ISupportHubService';
+import type { IDeskRequest, IHelpdeskService, IStaffMember } from '../services/HelpdeskService';
+import { LogRequest } from './LogRequest';
+import { Reports } from './Reports';
+import { RequestView } from './RequestView';
+import { useHoverMessage } from './useHoverMessage';
+import { Avatar, renderCaret, Status, timeAgo, toOptions } from './shared';
+
+export interface IHelpdeskProps {
+  service: IHelpdeskService;
+  userName: string;
+  userEmail: string;
+  version: string;
+}
+
+export interface ITeamData {
+  choices: IFormChoices;
+  staff: IStaffMember[];
+  statuses: string[];
+}
+
+const VIEWS = ['All open', 'Assigned to me', 'Not assigned', 'Waiting for reply', 'Resolved'] as const;
+type View = typeof VIEWS[number];
+const ANY_CATEGORY: string = 'Any category';
+const ANY_PRIORITY: string = 'Any priority';
+const PRIORITY_ORDER: string[] = ['High', 'Normal', 'Low'];
+const SORTS: string[] = ['Newest activity', 'Oldest first', 'Highest priority'];
+const LIST_REFRESH_MS: number = 60000;
+const REQUEST_REFRESH_MS: number = 30000;
+
+export function inView(request: IDeskRequest, view: View, myId: number | undefined): boolean {
+  switch (view) {
+    case 'Assigned to me': return request.assignedTo !== undefined && request.assignedTo.id === myId;
+    case 'Not assigned': return !request.assignedTo;
+    case 'Waiting for reply': return request.status === WAITING;
+    default: return true;
+  }
+}
+
+export function sortRequests(requests: IDeskRequest[], sort: string): IDeskRequest[] {
+  const priority = (r: IDeskRequest): number => (PRIORITY_ORDER.indexOf(r.priority) + 3) % 3;
+  const recent = (a: IDeskRequest, b: IDeskRequest): number => new Date(b.modified).getTime() - new Date(a.modified).getTime();
+  return requests.slice().sort((a, b) =>
+    Number(b.newReply) - Number(a.newReply)
+    || (sort === SORTS[1] ? new Date(a.created).getTime() - new Date(b.created).getTime() : 0)
+    || (sort === SORTS[2] ? priority(a) - priority(b) : 0)
+    || recent(a, b));
+}
+
+/** The team and request in a link from an email. */
+function readLink(): { team?: string; request?: number } {
+  const query: URLSearchParams = new URLSearchParams(window.location.search);
+  return { team: query.get('team') || undefined, request: Number(query.get('request')) || undefined };
+}
+
+export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmail, version }) => {
+  const hub = useHub(service, userEmail, true, false);
+  const { settings, theme } = hub;
+  const [link] = React.useState(readLink);
+  const [teams, setTeams] = React.useState<TeamKey[]>();
+  const [team, setTeam] = React.useState<TeamKey>('it');
+  const [data, setData] = React.useState<ITeamData>();
+  const [queue, setQueue] = React.useState<IDeskRequest[]>();
+  const [resolved, setResolved] = React.useState<IDeskRequest[]>();
+  const [failed, setFailed] = React.useState(false);
+  const [view, setView] = React.useState<View>('All open');
+  const [page, setPage] = React.useState<'queue' | 'reports' | 'log'>('queue');
+  const [openId, setOpenId] = React.useState<number | undefined>(link.request);
+  const [search, setSearch] = React.useState('');
+  const [category, setCategory] = React.useState(ANY_CATEGORY);
+  const [priority, setPriority] = React.useState(ANY_PRIORITY);
+  const [sort, setSort] = React.useState(SORTS[0]);
+  const [message, setMessage] = React.useState('');
+  const hover = useHoverMessage(theme);
+
+  // The lists' addresses come from the settings, so wait for those first.
+  const ready: boolean = !!settings;
+  React.useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    service.getMyTeams().then(mine => {
+      setTeams(mine);
+      setTeam(mine.filter(t => t === link.team)[0] || mine[0] || 'it');
+    }, () => setTeams([]));
+  }, [service, ready]);
+
+  const allowed: boolean = !!teams && teams.indexOf(team) !== -1;
+  // Stops a slow answer for one team appearing after switching to the other.
+  const current = React.useRef(team);
+  current.current = team;
+
+  const load = React.useCallback(async (): Promise<void> => {
+    try {
+      const open: IDeskRequest[] = await service.getQueue(team, false);
+      if (current.current === team) { setQueue(open); setFailed(false); }
+    } catch {
+      if (current.current === team) { setFailed(true); }
+    }
+  }, [service, team]);
+
+  const loadResolved = React.useCallback(async (): Promise<void> => {
+    try {
+      const done: IDeskRequest[] = await service.getQueue(team, true);
+      if (current.current === team) { setResolved(done); }
+    } catch {
+      if (current.current === team) { setFailed(true); }
+    }
+  }, [service, team]);
+
+  React.useEffect(() => {
+    if (!allowed) {
+      return;
+    }
+    setQueue(undefined);
+    setResolved(undefined);
+    setData(undefined);
+    load().catch(() => undefined);
+    Promise.all([service.getFormChoices(team), service.getStaff(team), service.getStatuses(team).catch(() => [])]).then(([choices, staff, statuses]) => {
+      if (current.current === team) {
+        setData({ choices, staff, statuses: statuses.length ? statuses : ['New', 'In progress', WAITING, RESOLVED] });
+      }
+    }, () => setFailed(true));
+  }, [service, team, allowed, load]);
+
+  const wantsResolved: boolean = allowed && !resolved && (view === RESOLVED
+    || (openId !== undefined && !!queue && !queue.some(r => r.id === openId)));
+  React.useEffect(() => { if (wantsResolved) { loadResolved().catch(() => undefined); } }, [wantsResolved, loadResolved]);
+
+  const refresh = async (): Promise<void> => {
+    await Promise.all([load(), resolved ? loadResolved() : undefined]);
+  };
+  usePolling(refresh, openId === undefined ? LIST_REFRESH_MS : REQUEST_REFRESH_MS, allowed);
+  const go = (next: Partial<{ view: View; page: 'queue' | 'reports' | 'log' }>): void => {
+    hover.hide();
+    setView(next.view || view);
+    setPage(next.page || 'queue');
+    setOpenId(undefined);
+    setMessage('');
+  };
+  const switchTeam = (next: TeamKey): void => {
+    if (next !== team) {
+      setTeam(next);
+      setCategory(ANY_CATEGORY);
+      go({ view: 'All open' });
+    }
+  };
+
+  const myId: number | undefined = data?.staff.filter(s => s.email.toLowerCase() === userEmail.toLowerCase())[0]?.id;
+  const source: IDeskRequest[] | undefined = view === RESOLVED ? resolved : queue;
+  const text: string = search.trim().toLowerCase();
+  const shown: IDeskRequest[] | undefined = source && sortRequests(source.filter(r =>
+    inView(r, view, myId)
+    && (category === ANY_CATEGORY || r.category === category)
+    && (priority === ANY_PRIORITY || r.priority === priority)
+    && (!text || [`#${r.id}`, r.subject, r.description, r.location, r.category, r.reporter.name, r.assignedTo?.name || '']
+      .some(value => value.toLowerCase().indexOf(text) !== -1))), sort);
+  const open: IDeskRequest | undefined = openId === undefined ? undefined
+    : (queue || []).concat(resolved || []).filter(r => r.id === openId)[0];
+
+  const renderQueue = (): React.ReactElement => (
+    <>
+      <div className={styles.heading}>
+        <h2>{view}</h2>
+        <div className={styles.filters}>
+          <Dropdown ariaLabel="Category" options={toOptions([ANY_CATEGORY].concat(data?.choices.categories || []))} selectedKey={category}
+            onRenderCaretDown={renderCaret} onChange={(_, option) => option && setCategory(option.text)} />
+          <Dropdown ariaLabel="Priority" options={toOptions([ANY_PRIORITY].concat(PRIORITY_ORDER))} selectedKey={priority}
+            onRenderCaretDown={renderCaret} onChange={(_, option) => option && setPriority(option.text)} />
+          <Dropdown ariaLabel="Sort" options={toOptions(SORTS)} selectedKey={sort}
+            onRenderCaretDown={renderCaret} onChange={(_, option) => option && setSort(option.text)} />
+        </div>
+      </div>
+      {!shown && !failed && <Spinner label="Loading…" />}
+      {shown?.length === 0 && <p className={styles.empty}>{source!.length ? 'Nothing matches.' : view === RESOLVED ? 'Nothing has been resolved yet.' : 'No open requests.'}</p>}
+      {!!shown?.length && (
+        <table className={styles.queue}>
+          <thead>
+            <tr>
+              <th className={styles.colSubject}>Request</th><th>From</th><th className={styles.colExtra}>Location</th><th className={`${styles.colExtra} ${styles.colCategory}`}>Category</th>
+              <th className={styles.colPriority}>Priority</th><th className={styles.colAssigned}>Assigned to</th><th className={styles.colStatus}>Status</th><th className={styles.colUpdated}>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(r => (
+              <tr key={r.id} className={r.newReply ? styles.isNew : undefined} {...hover.handlers(r.id, r.description)}
+                onClick={() => { hover.hide(); setOpenId(r.id); setMessage(''); }}>
+                <td>
+                  <button type="button" className={styles.subject} data-hover-target aria-describedby={hover.describedBy(r.id)}>{r.subject}</button>
+                  <span className={styles.number}>#{r.id}{r.newReply && <span className={styles.newLabel}>New reply</span>}</span>
+                </td>
+                <td>{r.reporter.name}</td>
+                <td className={styles.colExtra}>{r.location}</td>
+                <td className={`${styles.colExtra} ${styles.colCategory}`}>{r.category}</td>
+                <td className={`${styles.colPriority} ${r.priority === 'High' ? styles.high : ''}`}>{r.priority}</td>
+                <td className={styles.colAssigned}>{r.assignedTo
+                  ? <span className={styles.person}><Avatar name={r.assignedTo.name} small />{r.assignedTo.name}</span>
+                  : <span className={styles.muted}>Nobody yet</span>}</td>
+                <td><Status value={r.status} /></td>
+                <td className={styles.colUpdated}>{timeAgo(r.modified)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {!!shown?.length && hover.bubble}
+    </>
+  );
+
+  const renderMain = (): React.ReactElement => {
+    if (page === 'reports') {
+      return <Reports key={team} service={service} team={team} />;
+    }
+    if (page === 'log' && data && settings) {
+      return (
+        <LogRequest key={team} service={service} team={settings.teams[team]} choices={data.choices} onCancel={() => go({})}
+          onLogged={id => { refresh().catch(() => undefined); go({ view: 'All open' }); setMessage(`Request #${id} has been logged.`); }} />
+      );
+    }
+    if (openId !== undefined) {
+      if (open && data && settings) {
+        return (
+          <RequestView key={open.id} service={service} request={open} data={data} myId={myId} settings={settings} backLabel={view}
+            onBack={() => go({})} onChanged={refresh}
+            onPassedOn={text => { refresh().catch(() => undefined); go({}); setMessage(text); }} />
+        );
+      }
+      return (queue && resolved) || failed
+        ? <p className={styles.empty}>Request #{openId} wasn’t found. <button type="button" className={styles.linkButton} onClick={() => go({})}>Back to the list</button></p>
+        : <Spinner label="Loading…" />;
+    }
+    return renderQueue();
+  };
+
+  const renderNav = (): React.ReactElement => (
+    <div role="navigation" className={styles.deskMenu} aria-label="Requests">
+      {teams!.length > 1
+        ? <div className={styles.teamSwitch} role="group" aria-label="Team">
+            {teams!.map(key => (
+              <button type="button" key={key} aria-pressed={key === team} onClick={() => switchTeam(key)}>{settings!.teams[key].name}</button>
+            ))}
+          </div>
+        : <div className={styles.teamName}>{settings!.teams[team].name}</div>}
+      {VIEWS.map(name => (
+        <button type="button" key={name} className={styles.navItem} aria-current={page === 'queue' && view === name ? 'page' : undefined} onClick={() => go({ view: name })}>
+          {name}
+          {name !== RESOLVED && queue && <span className={styles.navCount}>{queue.filter(r => inView(r, name, myId)).length}</span>}
+        </button>
+      ))}
+      <hr />
+      <button type="button" className={styles.navItem} aria-current={page === 'reports' ? 'page' : undefined} onClick={() => go({ page: 'reports' })}>Reports</button>
+      <div className={styles.option}>
+        <Checkbox label="Show messages when I hover" checked={hover.enabled} onChange={(_, checked) => hover.setEnabled(!!checked)} />
+      </div>
+    </div>
+  );
+
+  return (
+    <ThemeProvider theme={theme.fluent} applyTo="none">
+      <div className={styles.desk} style={theme.vars}>
+        <header className={styles.header}>
+          {settings?.logoUrl && <img className={`${styles.logo} ${theme.dark ? styles.logoOnDark : ''}`} src={settings.logoUrl} alt={settings.organisationName} />}
+          <h1>Helpdesk</h1>
+          {allowed && (
+            <>
+              <label className={styles.search}>
+                <Icon name="search" size={16} />
+                <input type="search" placeholder="Search requests" aria-label="Search requests" value={search}
+                  onChange={event => { setSearch(event.target.value); if (page !== 'queue' || openId !== undefined) { go({}); } }} />
+              </label>
+              <PrimaryButton text="Log a request" disabled={!data} onClick={() => go({ page: 'log' })} />
+            </>
+          )}
+          <button type="button" className={styles.iconButton} onClick={hub.toggleDark}
+            title={theme.dark ? 'Use light mode' : 'Use dark mode'} aria-label={theme.dark ? 'Use light mode' : 'Use dark mode'}>
+            <Icon name={theme.dark ? 'sun' : 'moon'} />
+          </button>
+          <span className={styles.person}><Avatar name={userName} /><span className={styles.myName}>{userName}</span></span>
+        </header>
+
+        {!teams && <div className={styles.deskContent}><Spinner label="Loading…" /></div>}
+        {teams?.length === 0 && (
+          <div className={styles.deskContent}>
+            <h2>You don’t have access to the Helpdesk</h2>
+            <p>It’s for the teams who deal with requests. To send a request or check on one, use the {settings?.tabText} tab at the side of the page.</p>
+            {hub.settingsFailed && <p>The Support Hub settings couldn’t be loaded, which may be the cause. Try refreshing the page.</p>}
+          </div>
+        )}
+        {allowed && settings && (
+          <div className={styles.deskLayout}>
+            {renderNav()}
+            <div className={styles.deskContent}>
+              {message && <MessageBar messageBarType={MessageBarType.success} onDismiss={() => setMessage('')}>{message}</MessageBar>}
+              {failed && <MessageBar messageBarType={MessageBarType.error}>Some requests couldn’t be loaded. Refresh the page to try again.</MessageBar>}
+              {renderMain()}
+            </div>
+          </div>
+        )}
+        <footer className={styles.footer}>
+          Version {version}. Developed by <a href="https://www.farnworth.org.uk" target="_blank" rel="noopener noreferrer">Zak Farnworth</a>
+        </footer>
+      </div>
+    </ThemeProvider>
+  );
+};

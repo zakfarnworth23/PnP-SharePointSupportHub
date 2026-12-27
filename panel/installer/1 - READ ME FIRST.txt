@@ -1,0 +1,87 @@
+SUPPORT HUB 2.2.0
+
+WHAT EACH FILE IS
+  1 - READ ME FIRST              These instructions
+  2 - INSTALL (double-click me)  Sets up everything except the flows
+  3 - UPDATE (double-click me)   Use later, to put a newer version on
+  4 - Design picture             What it looks like. Nothing to install
+  Files                          Used by the installer. Leave it alone
+  Flows                          Appears when you install or update. The Power
+                                 Automate flows, set up for your sites
+
+This is the Support tab that all staff use, on the edge of every SharePoint page.
+The Helpdesk, where the teams manage requests, is a separate app with its own
+download. Install this one first.
+
+BEFORE YOU START
+  - A Windows PC, and a Global Administrator account to sign in with.
+  - These answers ready: which SharePoint site each team's list goes on, the
+    email address for each team, and the names of the staff who manage requests.
+  - Optional: your logo, saved on this PC. The installer lets you browse to it.
+
+STEP 1: INSTALL
+  Right-click the zip and choose Extract All. In the extracted folder,
+  double-click "2 - INSTALL (double-click me)" and answer the questions.
+  If Windows shows a blue warning, choose More info > Run anyway.
+  A browser window opens for you to sign in. It can open behind other windows.
+
+  It then does all of this for you:
+    - installs PowerShell 7 and the PnP PowerShell module on your PC
+    - creates the app registration PnP needs to sign in (see below)
+    - creates the Support Hub site, and any team site that does not exist yet
+    - creates the settings list and both request lists, with their columns
+    - creates the staff groups, adds your staff, and uploads your logo
+    - uploads the side panel and turns it on for all SharePoint sites
+    - approves the email permission, after asking you
+    - makes the two flows, pointed at the right sites and lists
+  If something needs doing by hand, it tells you exactly what at the end.
+
+STEP 2: IMPORT THE FLOWS (after step 1)
+  In https://make.powerautomate.com: My flows > Import > Import Package (Legacy).
+  Import each zip from the Flows folder, pick your connections, then turn it on.
+  They email people when a team replies or changes a status in the SharePoint list.
+  Use an account that is an owner of both teams' sites.
+
+STEP 3: TEST WITH AN ORDINARY STAFF ACCOUNT
+  Send an IT request and a Site Team request. Then have someone in each team
+  open their list, change the status and type in the Updates column. The person
+  who sent them should get an email within about 5 minutes.
+
+ABOUT THE APP REGISTRATION
+  PnP PowerShell is the free Microsoft community tool the installer uses. It
+  signs in through an app registration in your own Microsoft Entra ID.
+    Name         Support Hub Setup
+    Permission   SharePoint AllSites.FullControl (delegated)
+    Meaning      It can only do what the person signed in can already do. It has
+                 no password or secret, and cannot do anything by itself.
+    Where        https://entra.microsoft.com > App registrations > All applications
+  The first time, you sign in twice: once to create it, once to choose Accept.
+  If you already have a PnP app, paste its Client ID when asked instead.
+  Only the installer uses it. You can delete it afterwards, but you will need a
+  new one if you run the installer again.
+
+CHANGING THINGS LATER
+  Look and wording: open the Support tab and click the paintbrush at the top.
+    Only owners of the Support Hub site see it. You can change the logo, colour,
+    light or dark mode, names, wording, email addresses and the Site Team website,
+    and see each change before you save. No script needed.
+  Categories: open "IT Support Requests" or "Site Team Requests", click the
+    Category column heading > Column settings > Edit. Keep the name "Audio
+    Visual", because it opens the popup. The popup options are in the Equipment
+    column of the IT list.
+  Staff: add or remove people in the "IT Support Staff" and "Site Team Staff"
+    groups on each team's site.
+  Moving a team to another site: run the installer again, then import that
+    team's flows again and turn off the old ones. Old requests stay in the old list
+    and no longer show in the app.
+
+UPDATING TO A NEWER VERSION
+  Extract the new zip anywhere and double-click the UPDATE file. It finds your
+  earlier answers, and keeps your requests, settings and logo.
+  Run file 2 again only to change your answers or repair something. If you changed
+  an email address with the paintbrush, type the new one when it asks.
+
+IF THE INSTALLER STOPS
+  Your existing lists and requests are not removed. Fix what the message says
+  and run it again; it remembers your answers. Details are in
+  Files\setup-log.txt.

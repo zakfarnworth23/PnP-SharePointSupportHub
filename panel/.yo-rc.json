@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "support-hub",
+    "environment": "spo",
+    "packageManager": "npm",
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "Support Hub",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.24.0",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "support-hub",
+    "libraryId": "934fd8f3-5a37-4b9c-b731-6a1441d7274c",
+    "solutionShortDescription": "support-hub description",
+    "skipFeatureDeployment": true
+  }
+}

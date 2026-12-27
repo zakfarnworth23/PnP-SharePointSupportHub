@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "support-hub-helpdesk",
+    "environment": "spo",
+    "packageManager": "npm",
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "Helpdesk",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.24.0",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "support-hub-helpdesk",
+    "libraryId": "c1f4a5de-6a0b-4d3c-8f5e-2b7d90e3a614",
+    "solutionShortDescription": "Support Hub Helpdesk",
+    "skipFeatureDeployment": true
+  }
+}

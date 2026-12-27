@@ -1,0 +1,22 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "e2a96f41-0c5d-4b7e-9d38-71b6c0f4a2d5",
+  "alias": "HelpdeskWebPart",
+  "componentType": "WebPart",
+  "version": "*",
+  "manifestVersion": 2,
+  "requiresCustomScript": false,
+  "supportedHosts": ["SharePointFullPage", "SharePointWebPart"],
+  "supportsFullBleed": true,
+
+  "preconfiguredEntries": [{
+    "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
+    "group": { "default": "Advanced" },
+    "title": { "default": "Support Hub Helpdesk" },
+    "description": { "default": "Where IT Support and the Site Team manage requests" },
+    "officeFabricIconFontName": "Headset",
+    "properties": {
+      "siteUrl": "/sites/SupportHub"
+    }
+  }]
+}

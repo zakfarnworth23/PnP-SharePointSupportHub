@@ -1,0 +1,10 @@
+SUPPORT HUB UPDATER
+
+Double-click "UPDATE SUPPORT HUB". It shows what is new, and asks before it
+installs anything. Keep this folder: you can use it for every update.
+
+- Set Support Hub up first with the full installer. This finds the answers you gave.
+- Sign in as a Global Administrator when a browser window opens. It can open behind
+  other windows.
+- Your requests, settings and logo are kept.
+- Downloads go in Documents\Support Hub. New flows to import are in there too.

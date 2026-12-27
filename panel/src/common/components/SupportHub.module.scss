@@ -1,0 +1,576 @@
+// The colours come from theme.ts, so that light mode, dark mode and a chosen colour all work the same way.
+$font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+
+.hub {
+  font-family: $font;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  color: var(--hub-text);
+  background: var(--hub-page);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
+  padding: 12px 16px 12px 24px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--hub-line);
+}
+
+.logo {
+  max-width: 220px;
+  max-height: 44px;
+  object-fit: contain;
+}
+
+.logoFallback {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.body {
+  flex: 1;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.intro {
+  margin: 4px 0 24px;
+  color: var(--hub-subtext);
+  overflow-wrap: anywhere;
+}
+
+.hubButton {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 76px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  color: var(--hub-accent);
+  background: transparent;
+  border: 1.5px solid var(--hub-accent);
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    color: var(--hub-hover);
+    background: var(--hub-tint);
+    border-color: var(--hub-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--hub-accent);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    color: var(--hub-subtext);
+    border-color: var(--hub-line);
+    cursor: default;
+  }
+}
+
+.buttonIcon {
+  display: flex;
+}
+
+.buttonText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.buttonLabel {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.buttonHint {
+  font-size: 13px;
+  color: var(--hub-subtext);
+}
+
+.footer {
+  padding: 12px 24px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--hub-subtext);
+  line-height: 18px;
+  border-top: 1px solid var(--hub-line);
+
+  a {
+    color: var(--hub-accent);
+    text-decoration: underline;
+  }
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  .intro {
+    margin: -8px 0 4px;
+  }
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px 4px 4px 0;
+  font: inherit;
+  color: var(--hub-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.submit {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+.sent {
+  padding-top: 40px;
+  text-align: center;
+}
+
+.sentIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  color: var(--hub-accent);
+  background: var(--hub-tint);
+}
+
+.edgeTab {
+  position: fixed;
+  top: 40%;
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 10px;
+  font-family: $font;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hub-on-accent);
+  background: var(--hub-accent);
+  border: 0;
+  border-radius: 6px 0 0 6px;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--hub-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--hub-text);
+    outline-offset: 2px;
+  }
+}
+
+.teamsPage {
+  font-family: $font;
+  font-size: 14px;
+  min-height: 100vh;
+  padding: 32px;
+  box-sizing: border-box;
+  color: var(--hub-text);
+}
+
+.teamsTitle {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: var(--hub-tint);
+}
+
+.linkButton {
+  padding: 4px;
+  font: inherit;
+  color: var(--hub-accent);
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--hub-subtext);
+    cursor: default;
+  }
+}
+
+.error {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #a4262c;
+  color: light-dark(#a4262c, #ff99a4);
+}
+
+.fieldLabel {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.fieldHint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--hub-subtext);
+}
+
+.files {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--hub-line);
+  }
+}
+
+.fileName {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.requestRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+  font: inherit;
+  text-align: left;
+  color: var(--hub-text);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--hub-line);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--hub-tint);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--hub-accent);
+  }
+}
+
+.requestSubject {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--hub-hover);
+  background: var(--hub-tint);
+  border-radius: 10px;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 8px;
+  margin: 0;
+
+  dt {
+    color: var(--hub-subtext);
+  }
+
+  dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.subtitle {
+  margin: 12px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.updates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 8px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-bottom: 1px solid var(--hub-line);
+  }
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+}
+
+.filter {
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--hub-text);
+  background: none;
+  border: 1px solid var(--hub-line);
+  border-radius: 16px;
+  cursor: pointer;
+
+  &[aria-pressed="true"] {
+    font-weight: 600;
+    color: var(--hub-on-accent);
+    background: var(--hub-accent);
+    border-color: var(--hub-accent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--hub-accent);
+    outline-offset: 2px;
+  }
+}
+
+.badgeIT,
+.badgeSiteTeam {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  border-radius: 4px;
+}
+
+.badgeIT {
+  background: #0f548c;
+}
+
+.badgeSiteTeam {
+  background: #0b6a0b;
+}
+
+.websiteLink {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  color: var(--hub-accent);
+}
+
+.headerButtons {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.logoOnDark {
+  padding: 5px 8px;
+  background: #ffffff;
+  border-radius: 8px;
+}
+
+.count {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hub-on-accent);
+  background: var(--hub-accent);
+  border-radius: 12px;
+}
+
+.tabCount {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--hub-accent);
+  background: var(--hub-on-accent);
+  border-radius: 11px;
+  writing-mode: horizontal-tb;
+}
+
+.badgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  // The same height and no margins, so that the labels line up.
+  > * {
+    margin: 0;
+    padding: 1px 8px;
+    line-height: 18px;
+  }
+}
+
+.updateHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-bottom: 4px;
+
+  .newLabel {
+    margin-left: auto;
+  }
+}
+
+.buttonRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.colour {
+  width: 64px;
+  height: 36px;
+  padding: 3px;
+  background: var(--hub-card);
+  border: 1px solid var(--hub-subtext);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.saveBar {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 -24px -24px;
+  padding: 14px 24px;
+  background: var(--hub-card);
+  box-shadow: 0 -2px 10px rgba(10, 16, 30, 0.1);
+}
+
+// Anything new gets a solid label, a tint and a bar down the side, all in the main colour.
+.newLabel {
+  flex: none;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--hub-on-accent);
+  background: var(--hub-accent);
+  border-radius: 4px;
+}
+
+.requestRow.isNew,
+.updates .isNew {
+  padding-right: 12px;
+  padding-left: 12px;
+  background: var(--hub-tint);
+  box-shadow: inset 4px 0 0 var(--hub-accent);
+}
+
+.requestRow.isNew .requestSubject {
+  font-weight: 700;
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--hub-text);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--hub-line);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--hub-accent);
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--hub-line);
+}
+
+.filterCount {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  color: var(--hub-on-accent);
+  background: var(--hub-accent);
+  border-radius: 9px;
+}
+
+.filter[aria-pressed="true"] .filterCount {
+  color: var(--hub-accent);
+  background: var(--hub-on-accent);
+}

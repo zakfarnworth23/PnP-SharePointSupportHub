@@ -1,0 +1,24 @@
+node_modules/
+site/
+.vercel/
+.DS_Store
+panel/lib/
+panel/lib-*/
+panel/temp/
+panel/dist/
+panel/release/
+panel/.heft/
+panel/jest-output/
+panel/sharepoint/solution/
+helpdesk/lib/
+helpdesk/lib-*/
+helpdesk/temp/
+helpdesk/dist/
+helpdesk/release/
+helpdesk/.heft/
+helpdesk/jest-output/
+helpdesk/sharepoint/solution/
+# Made on the PC that runs an installer. They hold your own addresses.
+answers.json
+setup-log.txt
+Flows/

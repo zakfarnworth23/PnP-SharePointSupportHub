@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Elements xmlns="http://schemas.microsoft.com/sharepoint/">
+    <CustomAction
+        Title="SupportHubPanel"
+        Location="ClientSideExtension.ApplicationCustomizer"
+        ClientSideComponentId="2978679a-f46c-48fa-b76f-9896d7db1cbd"
+        ClientSideComponentProperties="{&quot;siteUrl&quot;:&quot;/sites/SupportHub&quot;}">
+    </CustomAction>
+</Elements>

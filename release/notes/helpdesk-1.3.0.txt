@@ -1,0 +1,4 @@
+Requests, replies and internal notes now refresh by themselves
+Hover over a request to see its message, with an option to turn it off
+Mention someone in your team with @ to email them
+History times are correct whatever time zone the site is set to

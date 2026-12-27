@@ -1,0 +1,73 @@
+# Fetches the newest Support Hub versions and installs the ones you don't have.
+# Started by "UPDATE SUPPORT HUB (double-click me).cmd".
+param([string] $BaseUrl = '__BASE_URL__')
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$channel = '__CHANNEL__'
+$settings = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Support Hub'
+$documents = [Environment]::GetFolderPath('MyDocuments')
+if (-not $documents) { $documents = $HOME }
+$downloads = Join-Path $documents 'Support Hub'
+$installedFile = Join-Path $settings 'installed.json'
+
+function Get-Installed {
+  if (Test-Path -LiteralPath $installedFile) { return Get-Content -LiteralPath $installedFile -Raw | ConvertFrom-Json -AsHashtable }
+  return @{}
+}
+
+# Downloads one app, checks that it arrived exactly as it was released, and unpacks it. Returns its folder.
+function Get-App($App) {
+  if ($App.file -notmatch '^[\w.-]+\.zip$') { throw "The release list has an unexpected file name: $($App.file)" }
+  $zip = Join-Path ([IO.Path]::GetTempPath()) $App.file
+  Invoke-WebRequest "$BaseUrl/$($App.file)" -OutFile $zip
+  $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+  if ($hash -ne $App.sha256) {
+    Remove-Item -LiteralPath $zip
+    throw "The download of $($App.name) doesn't match the release, so it was not used. Try again in a few minutes."
+  }
+  New-Item $downloads -ItemType Directory -Force | Out-Null
+  Expand-Archive -LiteralPath $zip -DestinationPath $downloads -Force
+  Remove-Item -LiteralPath $zip
+  return Join-Path $downloads $App.name
+}
+
+try {
+  Write-Host "`nSUPPORT HUB UPDATER" -ForegroundColor Cyan
+  if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
+  if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
+  $latest = Invoke-RestMethod "$BaseUrl/latest.json"
+  $installed = Get-Installed
+
+  $new = @()
+  foreach ($key in 'panel', 'helpdesk') {
+    $app = $latest.apps.$key
+    if ($installed[$key] -eq $app.version) { Write-Host "`n$($app.name) $($app.version): up to date"; continue }
+    Write-Host "`n$($app.name) $($app.version)$(if ($installed[$key]) { " (you have $($installed[$key]))" })" -ForegroundColor Cyan
+    $app.notes | ForEach-Object { Write-Host "  - $_" }
+    $new += @{ Key = $key; App = $app }
+  }
+  if (-not $new) {
+    if ("$(Read-Host "`nEverything is up to date. Install again anyway? (Y/N)")".Trim() -notmatch '^y') { return }
+    $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
+  }
+  elseif ("$(Read-Host "`nInstall now? (Y/N)")".Trim() -notmatch '^y') { Write-Host 'Nothing was changed.'; return }
+
+  foreach ($item in $new) {
+    Write-Host "`nDownloading $($item.App.name) $($item.App.version)..."
+    $folder = Get-App $item.App
+    $setup = Join-Path $folder 'Files/Setup.ps1'
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $setup)
+    if ($item.Key -eq 'panel') { $arguments += '-Update' }
+    & ([Environment]::ProcessPath) @arguments
+    if ($LASTEXITCODE -ne 0) { throw "$($item.App.name) wasn't finished. Run this again once the message above is sorted out." }
+    $installed[$item.Key] = $item.App.version
+    New-Item $settings -ItemType Directory -Force | Out-Null
+    $installed | ConvertTo-Json | Set-Content -LiteralPath $installedFile
+  }
+  Write-Host "`nALL DONE" -ForegroundColor Green
+  Write-Host "The files, including any flows to import, are in $downloads"
+}
+catch {
+  Write-Host "`nUPDATE STOPPED: $($_.Exception.Message)" -ForegroundColor Red
+  exit 1
+}
