@@ -44,6 +44,13 @@ it('keeps the size and position a picture was given in the editor', () => {
   expect(webPart({ alignment: 'Center', resizeCoefficient: 1, resizeDesiredWidth: 930 })).toMatchObject({ width: undefined, align: 'center' });
 });
 
+it('leaves out blank lines, but nothing with something in it', () => {
+  const clean: string = cleanHtml('<p>One</p><p>&nbsp;</p><div data-imageurl="/a.png"></div><p><br></p><p><span>\u200b </span></p><h2> </h2><h2>Next</h2><p><img src="/b.png"></p><p>0</p>', SITE);
+  const holder: HTMLDivElement = document.createElement('div');
+  holder.innerHTML = clean;
+  expect(Array.from(holder.children).map(e => e.tagName + (e.textContent || ''))).toEqual(['POne', 'FIGURE', 'H2Next', 'P', 'P0']);
+});
+
 it('leaves out SharePoint’s own title, except for its picture', () => {
   // As SharePoint keeps it.
   const title = (imageSources: Record<string, string>): string => JSON.stringify([part('cbe7b0a9-3504-44dd-a3a3-0e5cacd07788', 1, {

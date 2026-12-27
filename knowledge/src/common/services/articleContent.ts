@@ -97,6 +97,10 @@ export function cleanHtml(html: string, site: string): string {
     const url: string = pictureUrl(image.getAttribute('src'), site);
     if (url) { image.setAttribute('src', url); image.setAttribute('loading', 'lazy'); } else { image.remove(); }
   });
+  // The editor leaves blank lines, mostly around pictures. The design has its own spacing, so they only make big gaps.
+  Array.from(clean.querySelectorAll('p, h2, h3, h4, h5')).forEach(element => {
+    if (!(element.textContent || '').replace(/[\s\u00a0\u200b\ufeff]/g, '') && !element.querySelector('img, figure, table, hr')) { element.remove(); }
+  });
   Array.from(clean.querySelectorAll('[width]')).forEach(element => {
     if (element.tagName !== 'IMG' || !/^\d{1,4}%?$/.test(element.getAttribute('width') || '')) { element.removeAttribute('width'); }
   });

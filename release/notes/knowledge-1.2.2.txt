@@ -1,3 +1,4 @@
+No more big gaps around pictures
 Pictures keep the size, position, caption and link you gave them in the editor
 Preview an article as readers see it while you write it, in a window that updates by itself
 Articles no longer show a “Banner” link at the top. That was SharePoint’s own title
