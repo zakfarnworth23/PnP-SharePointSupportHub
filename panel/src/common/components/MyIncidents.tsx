@@ -6,6 +6,7 @@ import { Dialog, DialogFooter, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
+import { PeopleField } from './PeopleField';
 import { FILTERS, matchesFilter, RESOLVED, siteName } from '../services/ISupportHubService';
 import type { IHubSettings, ISupportHubService, ITeam, ITrackedRequest, IUpdate, RequestFilter, TeamKey } from '../services/ISupportHubService';
 import { isAfter, lastSeen, requestKey } from '../services/unread';
@@ -34,9 +35,10 @@ interface IRequestDetailProps {
   userEmail: string;
   onSeen: (request: ITrackedRequest, at: string) => void;
   onClosed: () => void;
+  onCc: (cc: string[]) => void;
 }
 
-const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, place, userEmail, onSeen, onClosed }) => {
+const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, place, userEmail, onSeen, onClosed, onCc }) => {
   const [updates, setUpdates] = React.useState<IUpdate[]>();
   const [text, setText] = React.useState('');
   const [posting, setPosting] = React.useState(false);
@@ -109,6 +111,18 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
     setPosting(false);
   };
 
+  const changeCc = async (cc: string[]): Promise<void> => {
+    setPosting(true);
+    setError('');
+    try {
+      await service.setCc(request, cc);
+      onCc(cc);
+    } catch {
+      setError('The people copied in couldn’t be changed. Try again.');
+    }
+    setPosting(false);
+  };
+
   return (
     <>
       <TeamBadge team={team} />
@@ -121,6 +135,9 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
         <dt>Category</dt><dd>{request.category}{request.equipment && ` (${request.equipment})`}</dd>
         <dt>Problem</dt><dd>{request.description}</dd>
       </dl>
+
+      <PeopleField service={service} label="Copied in" value={request.cc} exclude={[userEmail]} disabled={posting}
+        onChange={cc => { changeCc(cc).catch(() => undefined); }} />
 
       {request.status !== RESOLVED && (
         <DefaultButton className={styles.submit} text="Close this request" disabled={posting} onClick={() => setConfirmClose(true)} />
@@ -245,7 +262,8 @@ export const MyIncidents: React.FC<IMyIncidentsProps> = ({ service, settings, us
       </button>
       {selected && (
         <RequestDetail key={requestKey(selected)} service={service} request={selected} team={teams[selected.team]} place={siteName(settings, selected.site)}
-          userEmail={userEmail} onSeen={seen} onClosed={() => update(selected, { status: RESOLVED, modified: new Date().toISOString() })} />
+          userEmail={userEmail} onSeen={seen} onClosed={() => update(selected, { status: RESOLVED, modified: new Date().toISOString() })}
+          onCc={cc => update(selected, { cc })} />
       )}
       {!selected && (
         <>

@@ -1,3 +1,5 @@
+Replies go to everyone who is copied in, or just to one person if you choose
+People who are copied in on an email show on the request, and their replies are in the conversation
 More than one site: filter by site, and staff only see the sites they have access to
 Replies come from the team’s address, if your account is allowed to send as it
 Emails have a new design with your logo, and you can edit them in a SharePoint list

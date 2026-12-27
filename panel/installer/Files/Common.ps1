@@ -126,6 +126,16 @@ function Connect-Site([string] $Url) {
   }
 }
 
+# Adds the columns for people who are copied in, and for matching emails to requests. Both installers call this, for every site.
+function Add-EmailColumns([string] $ListId) {
+  $columns = @(Get-PnPField -List $ListId | ForEach-Object InternalName)
+  if ($columns -notcontains 'Cc') {
+    Add-PnPFieldFromXml -List $ListId -FieldXml '<Field Type="Note" Name="Cc" StaticName="Cc" DisplayName="Copied in" NumLines="3" RichText="FALSE" />' | Out-Null
+  }
+  if ($columns -notcontains 'ConversationId') { Add-PnPField -List $ListId -DisplayName 'ConversationId' -InternalName 'ConversationId' -Type Text | Out-Null }
+  Set-PnPField -List $ListId -Identity 'ConversationId' -Values @{ Indexed = $true } | Out-Null
+}
+
 # Finds a list by its address, for example Lists/SupportHubRequests. Returns nothing if there isn't one.
 # (Get-PnPList -Identity can stop with an error when a list doesn't exist, so this looks through them all.)
 function Find-List([string] $Url) {
@@ -166,7 +176,8 @@ function Get-Sites {
 }
 
 # Copies a flow into the Flows folder, pointed at this site, list and mailbox, ready to import. $Site is a row from Get-Sites.
-# On the first site's, Others can have the names of the other sites.
+# On the first site's, Others can have the names of the other sites. NoNewRequests is for a site without a mailbox of its own,
+# because nothing in an email says which site it's about.
 function Set-FlowPackage([string] $Team, [string] $Template, [string] $Kind, [string] $SiteUrl, [string] $ListUrl, [string] $Mailbox, $Site) {
   $folder = Join-Path $root 'Flows'
   New-Item $folder -ItemType Directory -Force | Out-Null
@@ -183,7 +194,7 @@ function Set-FlowPackage([string] $Team, [string] $Template, [string] $Kind, [st
       $json = $reader.ReadToEnd()
       $reader.Dispose()
       $json = $json -replace '"dataset":"https://[^"]*"', """dataset"":""$SiteUrl""" -replace '"table":"[^"@]*"', """table"":""$listId"""
-      # In the flow for new emails, the site and the domains are in steps of their own.
+      # In the flow for the team's emails, these are in steps of their own.
       $domains = @(if ($saved['Domains']) { $saved['Domains'] } elseif ($Mailbox) { ($Mailbox -split '@')[-1] })
       $json = $json.Replace('https://YOURTENANT.sharepoint.com/sites/SupportHub', $SiteUrl)
       $json = $json.Replace('"YOURDOMAIN"', (($domains | ForEach-Object { $_ | ConvertTo-Json }) -join ','))
@@ -192,14 +203,16 @@ function Set-FlowPackage([string] $Team, [string] $Template, [string] $Kind, [st
         # The site's name is in the subject of its emails, so that two sites can share a mailbox.
         $text = ($Site.Name | ConvertTo-Json).Trim('"')
         $json = $json.Replace("getByTitle('$Team Requests')", "getByTitle('$Team Requests$($Site.Label)')").Replace("[$Team #", "[$Team $text #")
-        $json = $json.Replace("(triggerOutputs()?['body/subject'],''),' #')", "(triggerOutputs()?['body/subject'],''),' $($text.Replace("'", "''")) #')")
+        $json = $json.Replace("getByName('$Team Staff')", "getByName('$Team Staff$($Site.Label)')")
+        $json = $json.Replace('"inputs":"","description":"Leave this empty', """inputs"":""$text"",""description"":""Leave this empty""".TrimEnd('"'))
+        if ($Site.NoNewRequests) { $json = $json.Replace('"inputs":"Yes","description":"Yes or No', '"inputs":"No","description":"Yes or No') }
         $json = $json -replace '"displayName":"(Support Hub - [^"]*)"', """displayName"":""`$1$($Site.Label)"""
       }
       elseif ($Site.Others) {
         # The first site's name isn't in its subjects, so its flow has to leave the other sites' emails alone.
-        $subject = "coalesce(triggerOutputs()?['body/subject'],'')"
-        $not = ($Site.Others | ForEach-Object { ",not(contains($subject,' $(($_ | ConvertTo-Json).Trim('"').Replace("'", "''")) #'))" }) -join ''
-        $json = $json.Replace("@and(contains($subject,' #')", "@and(contains($subject,' #')$not")
+        $subject = "toLower(coalesce(triggerOutputs()?['body/subject'],''))"
+        $tests = ($Site.Others | ForEach-Object { ",contains($subject,' $(($_.ToLowerInvariant() | ConvertTo-Json).Trim('"').Replace("'", "''")) #')" }) -join ''
+        $json = $json.Replace('"inputs":false,"description":"The installer', """inputs"":""@or(false$tests)"",""description"":""The installer""".TrimEnd('"'))
       }
       $entry.Delete()
       $writer = [System.IO.StreamWriter]::new($zip.CreateEntry($path).Open())

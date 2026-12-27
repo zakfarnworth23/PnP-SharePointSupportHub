@@ -6,6 +6,7 @@ import { Dialog, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
+import { PeopleField } from './PeopleField';
 import {
   isAudioVisual, PRIORITIES, type IFormChoices, type ISavedRequest, type ISite, type ISupportHubService, type ISupportRequest, type ITeam
 } from '../services/ISupportHubService';
@@ -28,7 +29,7 @@ export interface IRequestFormProps {
 
 type Answers = Omit<ISupportRequest, 'name' | 'email' | 'site' | 'attachments'>;
 
-const EMPTY: Answers = { location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
+const EMPTY: Answers = { cc: [], location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
 /** The site someone chose last time, which is usually the one they want again. */
 const LAST_SITE_KEY: string = 'support-hub-site';
 const REQUIRED_MESSAGE: string = 'This field is required.';
@@ -196,6 +197,8 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
         errorMessage={missing(answers.subject)} onChange={(_, value) => update({ subject: value || '' })} />
       <TextField label="What’s the problem?" required multiline rows={4} resizable={false} value={answers.description} disabled={locked}
         errorMessage={missing(answers.description)} onChange={(_, value) => update({ description: value || '' })} />
+
+      <PeopleField service={service} label="Copy in (optional)" value={answers.cc} exclude={[userEmail]} disabled={locked} onChange={cc => update({ cc })} />
 
       <div>
         <div className={styles.fieldLabel}>Attachments</div>

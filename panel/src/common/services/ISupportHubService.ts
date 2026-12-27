@@ -114,6 +114,15 @@ export interface ISupportRequest {
   subject: string;
   description: string;
   attachments: IAttachment[];
+  /** Email addresses of people to copy in. */
+  cc: string[];
+}
+
+export interface IPerson {
+  name: string;
+  email: string;
+  /** The person's SharePoint sign-in, such as i:0#.f|membership|alex@contoso.com */
+  key: string;
 }
 
 /** Request numbers start again in each list, so all three are needed. */
@@ -133,6 +142,8 @@ export interface ITrackedRequest extends IRequestRef {
   category: string;
   equipment: string;
   description: string;
+  /** Email addresses of people who are copied in. They get the emails, but can't open the request. */
+  cc: string[];
   /** True if the user made the most recent change themselves. */
   lastChangedByMe: boolean;
   /** Set by the Helpdesk when it replies or changes the status, until the person opens the request. */
@@ -195,6 +206,9 @@ export interface ISupportHubService {
   /** Newest first. */
   getUpdates(request: ITrackedRequest): Promise<IUpdate[]>;
   addUpdate(request: ITrackedRequest, text: string): Promise<void>;
+  setCc(request: ITrackedRequest, cc: string[]): Promise<void>;
+  /** People in the organisation, by the start of their name or address. */
+  searchPeople(text: string): Promise<IPerson[]>;
   /** Marks that the person has seen what the Helpdesk sent. */
   clearNew(request: ITrackedRequest): Promise<void>;
   /** Lets the person who sent a request close it, with an optional reason. */

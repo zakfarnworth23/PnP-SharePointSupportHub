@@ -1,17 +1,12 @@
 import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import type { IAttachment } from './attachments';
 import {
-  isAudioVisual, RESOLVED, TEAMS, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
+  isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
   type TeamKey
 } from './ISupportHubService';
-import { byReporter, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
+import { byReporter, readCc, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
 
-export interface IPerson {
-  name: string;
-  email: string;
-  /** The person's SharePoint sign-in, such as i:0#.f|membership|alex@contoso.com */
-  key: string;
-}
+export type { IPerson } from './ISupportHubService';
 
 export interface IStaffMember {
   id: number;
@@ -48,6 +43,8 @@ export interface IDeskChanges {
   priority?: string;
   category?: string;
   equipment?: string;
+  /** Sends the email only to the person who sent the request, and not to anyone copied in. */
+  onlyReporter?: boolean;
   /** Null for nobody. */
   assignedTo?: IStaffMember | null; // eslint-disable-line @rushstack/no-new-null
 }
@@ -86,7 +83,6 @@ export interface IHelpdeskService extends ISupportHubService {
   /** Moves a request to the other team at the same site, and returns its new number. */
   passOn(request: IDeskRequest, to: TeamKey): Promise<number>;
   logRequest(team: TeamKey, person: IPerson, request: ISupportRequest): Promise<number>;
-  searchPeople(text: string): Promise<IPerson[]>;
   /** For one site, or all of the user's. */
   getReport(team: TeamKey, site?: string): Promise<IReport>;
 }
@@ -104,6 +100,7 @@ interface IDeskItem {
   Priority?: string;
   NewReply?: string;
   OnBehalfOf?: string;
+  Cc?: string;
   Author?: { Title?: string; EMail?: string; Name?: string };
   AssignedTo?: { Id: number; Title: string };
 }
@@ -210,7 +207,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   private async _getQueueAt(team: TeamKey, site: string, resolved: boolean): Promise<IDeskRequest[]> {
     const equipment: string = team === 'it' ? ',Equipment' : '';
     const data = await this._get<{ value: IDeskItem[] }>(
-      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf` +
+      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf,Cc` +
       `${equipment},Author/Title,Author/EMail,Author/Name,AssignedTo/Id,AssignedTo/Title&$expand=Author,AssignedTo` +
       (resolved ? `&$filter=Status eq '${RESOLVED}'&$orderby=Id desc&$top=300` : `&$filter=Status ne '${RESOLVED}'&$orderby=Id desc&$top=1000`)
     );
@@ -231,6 +228,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         category: item.Category || '',
         equipment: item.Equipment || '',
         description: item.Description || '',
+        cc: readCc(item.Cc),
         priority: item.Priority || 'Normal',
         newReply: item.NewReply === 'Yes',
         reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || signInAddress(item.Author?.Name), key: item.Author?.Name || '' },
@@ -371,7 +369,8 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       Priority: request.priority,
       Description: description,
       // This team can't change the other team's list, so they link it to the person when they open it.
-      OnBehalfOf: JSON.stringify(request.reporter)
+      OnBehalfOf: JSON.stringify(request.reporter),
+      ...(request.cc.length && { Cc: request.cc.join(';') })
     });
     const passed: IRequestRef = { team: to, site: request.site, id };
     await this._uploadAttachments(passed, attachments);
@@ -400,7 +399,8 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       ...(team === 'it' && { Equipment: request.equipment }),
       Priority: request.priority,
       Description: request.description,
-      OnBehalfOf: JSON.stringify(person)
+      OnBehalfOf: JSON.stringify(person),
+      ...(request.cc.length && { Cc: request.cc.join(';') })
     });
     const ref: IRequestRef = { team, site, id };
     await this._uploadAttachments(ref, request.attachments);
@@ -413,22 +413,8 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       quote: { by: 'Your request', at: this._now(), text: request.description },
       details: { Location: request.location, Category: categoryOf(request), Priority: request.priority },
       link: this._personLink(ref)
-    }, { asTeam: true }).catch(() => undefined);
+    }, { asTeam: true, cc: request.cc }).catch(() => undefined);
     return id;
-  }
-
-  public async searchPeople(text: string): Promise<IPerson[]> {
-    const response: SPHttpClientResponse = await this._context.spHttpClient.post(
-      `${this._siteUrl}/_api/SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.ClientPeoplePickerSearchUser`,
-      SPHttpClient.configurations.v1,
-      { body: JSON.stringify({ queryParams: {
-        QueryString: text, MaximumEntitySuggestions: 8, PrincipalType: 1, PrincipalSource: 15,
-        AllowEmailAddresses: false, AllowOnlyEmailAddresses: false, AllUrlZones: false, SharePointGroupID: 0
-      } }) }
-    );
-    const data = await this._read<{ value: string }>(response);
-    const found: { Key: string; DisplayText: string; EntityData?: { Email?: string } }[] = JSON.parse(data.value);
-    return found.filter(p => p.EntityData?.Email).map(p => ({ name: p.DisplayText, email: p.EntityData!.Email!, key: p.Key }));
   }
 
   public async getReport(team: TeamKey, site?: string): Promise<IReport> {
@@ -493,7 +479,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         quote: changes.reply ? { by: who, at: this._now(), text: changes.reply } : undefined,
         details: { Status: status },
         link: this._personLink(request)
-      }, { asTeam: true, attachments });
+      }, { asTeam: true, attachments, cc: changes.onlyReporter ? [] : request.cc });
     return note;
   }
 

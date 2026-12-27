@@ -561,6 +561,11 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   }
 }
 
+.recipients {
+  padding: 8px 12px 0;
+  overflow-wrap: anywhere;
+}
+
 .composerButtons {
   display: flex;
   flex-wrap: wrap;

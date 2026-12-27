@@ -371,9 +371,15 @@ function Set-SitesAndEmails([string] $SendFrom) {
   Connect-Site $hubUrl
   $ready = @(Get-Sites | Where-Object SetUpAs)
   Connect-Site $itUrl
-  foreach ($site in $ready) { Add-TeamFlows 'IT Support' $itUrl 'Lists/SupportHubRequests' $site }
+  foreach ($site in $ready) {
+    Add-EmailColumns "$((Find-List "Lists/SupportHubRequests$($site.Path)").Id)"
+    Add-TeamFlows 'IT Support' $itUrl 'Lists/SupportHubRequests' $site
+  }
   Connect-Site $siteTeamUrl
-  foreach ($site in $ready) { Add-TeamFlows 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $site }
+  foreach ($site in $ready) {
+    Add-EmailColumns "$((Find-List "Lists/SiteTeamRequests$($site.Path)").Id)"
+    Add-TeamFlows 'Site Team' $siteTeamUrl 'Lists/SiteTeamRequests' $site
+  }
 }
 
 Start-Transcript -Path (Join-Path $PSScriptRoot 'setup-log.txt') -Append | Out-Null

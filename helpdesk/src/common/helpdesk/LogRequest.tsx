@@ -6,6 +6,7 @@ import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './Helpdesk.module.scss';
 import { isAudioVisual, PRIORITIES, type IFormChoices, type ISite, type ITeam } from '../services/ISupportHubService';
 import type { IHelpdeskService, IPerson } from '../services/HelpdeskService';
+import { PeopleField } from '../components/PeopleField';
 import { renderCaret, toOptions } from './shared';
 
 export interface ILogRequestProps {
@@ -19,7 +20,7 @@ export interface ILogRequestProps {
   onLogged: (id: number) => void;
 }
 
-const EMPTY = { location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
+const EMPTY = { cc: [] as string[], location: '', category: '', equipment: '', priority: 'Normal', subject: '', description: '' };
 
 /** For staff to log a request for someone who phoned or asked in person. */
 export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, sites, site: chosen, onCancel, onLogged }) => {
@@ -118,6 +119,7 @@ export const LogRequest: React.FC<ILogRequestProps> = ({ service, team, sites, s
         errorMessage={missing(answers.subject)} onChange={(_, value) => update({ subject: value || '' })} />
       <TextField label="What’s the problem?" required multiline rows={4} resizable={false} value={answers.description} disabled={saving}
         errorMessage={missing(answers.description)} onChange={(_, value) => update({ description: value || '' })} />
+      <PeopleField service={service} label="Copy in (optional)" value={answers.cc} exclude={person ? [person.email] : []} disabled={saving} onChange={cc => update({ cc })} />
       {error && <MessageBar messageBarType={MessageBarType.error}>{error}</MessageBar>}
       <div className={styles.formButtons}>
         <PrimaryButton type="submit" text={saving ? 'Saving…' : 'Log request'} disabled={saving} />

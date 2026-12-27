@@ -7,7 +7,7 @@ const problems = [];
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 const SHARED = [
-  'src/common/theme.ts', 'src/common/components/Icons.tsx', 'src/common/components/useHub.ts', 'src/common/components/usePolling.ts',
+  'src/common/theme.ts', 'src/common/components/Icons.tsx', 'src/common/components/useHub.ts', 'src/common/components/usePolling.ts', 'src/common/components/PeopleField.tsx',
   'src/common/services/ISupportHubService.ts', 'src/common/services/SupportHubService.ts', 'src/common/services/attachments.ts',
   'src/common/services/unread.ts', 'src/common/channel.ts', 'src/common/services/emails.ts', 'src/common/services/logo.ts', 'installer/Files/Common.ps1'
 ];

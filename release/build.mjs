@@ -88,11 +88,12 @@ ${live ? '' : `<p class="test">These are test versions, and they install on whic
 </section>
 <section>
 <h2>Power Automate flows</h2>
-<p>Two for each team. Use both, or only receive replies if you don’t want new emails to become requests.</p>
+<p>You need one for each team.</p>
 <ul>${FLOWS.filter(f => f.main).map(flowLink).join('')}</ul>
 <p>Most people don’t need these:</p>
 <ul>${FLOWS.filter(f => !f.main).map(flowLink).join('')}</ul>
-<p>Go to <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). After importing one, edit it: choose your own Support Hub site wherever it says YOURTENANT, and your mailbox where it says YOURMAILBOX. In the new requests ones, those are in the first steps, with your domains where it says YOURDOMAIN. In the send emails ones, choose the list too. Then save it and turn it on.</p>
+<p>Go to <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). After importing one, edit it. Choose the mailbox in the first step, then change the three steps that say CHANGE THIS: your Support Hub site, the mailbox again, and your domains. In the send emails ones, choose your site and list instead. Then save it and turn it on.</p>
+<p>If you have an earlier “receive replies” or “new requests from email” flow, delete it. This does both jobs, and you would get everything twice.</p>
 </section>
 ${APPS.map(app => [app, released[app.key]]).map(([app, r]) => `<section>
 <h2>${r.name} ${r.version}</h2>

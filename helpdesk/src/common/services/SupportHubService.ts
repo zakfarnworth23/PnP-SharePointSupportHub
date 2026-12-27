@@ -17,6 +17,7 @@ import {
   WAITING,
   type IFormChoices,
   type IHubSettings,
+  type IPerson,
   type IRequestRef,
   type ISavedRequest,
   type ISite,
@@ -222,6 +223,12 @@ export function explainMailError(error: unknown): string {
   return `Microsoft 365 said: ${message || code || 'nothing about why'}`;
 }
 
+/** The people copied in, from the list's Cc column. */
+export function readCc(value: unknown): string[] {
+  return String(value || '').split(';').map(address => address.trim().toLowerCase())
+    .filter((address, index, all) => address.indexOf('@') > 0 && all.indexOf(address) === index);
+}
+
 /** The address someone signs in with, from a SharePoint login name such as i:0#.f|membership|sam@contoso.com. */
 export function signInAddress(loginName: string | undefined): string {
   const address: string = (loginName || '').split('|').pop() || '';
@@ -401,7 +408,7 @@ export class SupportHubService implements ISupportHubService {
         Attachments: request.attachments.map(a => a.name).join(', ')
       },
       link: savedId === undefined ? '' : this._requestLink({ team, site: request.site, id: savedId })
-    }, { attachments: request.attachments, always: savedId === undefined }).then(result => result.sent);
+    }, { attachments: request.attachments, cc: request.cc, always: savedId === undefined }).then(result => result.sent);
   }
 
   public async saveRequest(team: TeamKey, request: ISupportRequest): Promise<ISavedRequest> {
@@ -413,7 +420,8 @@ export class SupportHubService implements ISupportHubService {
       // Only the IT list has this column.
       ...(team === 'it' && { Equipment: request.equipment }),
       Priority: request.priority,
-      Description: request.description
+      Description: request.description,
+      ...(request.cc.length && { Cc: request.cc.join(';') })
     });
 
     return { id, attachmentsSaved: await this._uploadAttachments({ team, site, id }, request.attachments) };
@@ -433,8 +441,8 @@ export class SupportHubService implements ISupportHubService {
       `?$select=Id,Title,Status,Created,Modified,EditorId,Location,Category,Description${team === 'it' ? ',Equipment' : ''}${extra}` +
       `&$filter=AuthorId eq ${me}&$orderby=Id desc&$top=500`
     );
-    // The Helpdesk adds this column, so it isn't there until that has been set up.
-    const data = await load(',NewForUser').catch(() => load(''));
+    // The installers add these columns, so they might not be there yet.
+    const data = await load(',NewForUser,Cc').catch(() => load(',NewForUser')).catch(() => load(''));
     const text = (value: string | number | null): string => value ? String(value) : '';
     return data.value.map(item => ({
       team,
@@ -448,6 +456,7 @@ export class SupportHubService implements ISupportHubService {
       category: text(item.Category),
       equipment: text(item.Equipment),
       description: text(item.Description),
+      cc: readCc(item.Cc),
       lastChangedByMe: item.EditorId === me,
       newForUser: item.NewForUser === 'Yes'
     }));
@@ -488,6 +497,24 @@ export class SupportHubService implements ISupportHubService {
     }
   }
 
+  public async setCc(request: ITrackedRequest, cc: string[]): Promise<void> {
+    await this._merge(this._itemUrl(request), { Cc: cc.join(';') });
+  }
+
+  public async searchPeople(text: string): Promise<IPerson[]> {
+    const response: SPHttpClientResponse = await this._context.spHttpClient.post(
+      `${this._siteUrl}/_api/SP.UI.ApplicationPages.ClientPeoplePickerWebServiceInterface.ClientPeoplePickerSearchUser`,
+      SPHttpClient.configurations.v1,
+      { body: JSON.stringify({ queryParams: {
+        QueryString: text, MaximumEntitySuggestions: 8, PrincipalType: 1, PrincipalSource: 15,
+        AllowEmailAddresses: false, AllowOnlyEmailAddresses: false, AllUrlZones: false, SharePointGroupID: 0
+      } }) }
+    );
+    const data = await this._read<{ value: string }>(response);
+    const found: { Key: string; DisplayText: string; EntityData?: { Email?: string } }[] = JSON.parse(data.value);
+    return found.map(p => ({ name: p.DisplayText, email: p.EntityData?.Email || signInAddress(p.Key), key: p.Key })).filter(p => !!p.email);
+  }
+
   public async clearNew(request: ITrackedRequest): Promise<void> {
     await this._merge(this._itemUrl(request), { NewForUser: '' });
   }
@@ -518,7 +545,7 @@ export class SupportHubService implements ISupportHubService {
       quote: { by: who, at: this._now(), text },
       details: { Status: closed ? RESOLVED : request.status, Location: request.location },
       link: this._requestLink(request)
-    });
+    }, { cc: request.cc });
   }
 
   /** Returns false if any of them couldn't be added. */
@@ -635,7 +662,7 @@ export class SupportHubService implements ISupportHubService {
    */
   protected async _email(
     key: EmailKey, where: { team: TeamKey; site: string }, to: string, content: Omit<IEmailContent, 'tag'>,
-    { attachments = [], asTeam = false, always = false }: { attachments?: IAttachment[]; asTeam?: boolean; always?: boolean } = {}
+    { attachments = [], cc = [], asTeam = false, always = false }: { attachments?: IAttachment[]; cc?: string[]; asTeam?: boolean; always?: boolean } = {}
   ): Promise<{ sent: boolean; note?: string }> {
     const rows: IEmailRow[] = await this._getEmailRows();
     if (!always && !isTurnedOn(key, rows)) {
@@ -656,10 +683,13 @@ export class SupportHubService implements ISupportHubService {
       words: { team, site: place, status: content.details?.Status || '', location: content.details?.Location || '', ...content.words }
     }, { organisation: this._brand.organisation, colour: vars['--hub-accent'], textColour: vars['--hub-on-accent'], logo });
 
+    // Nobody should get it twice, and the team doesn't need a copy of what it sends.
+    const others: string[] = cc.filter(address => [to, this._address(where.team, site.key)].every(known => known.toLowerCase() !== address.toLowerCase()));
     const message: Record<string, unknown> = {
       subject,
       body: { contentType: 'HTML', content: html },
       toRecipients: [{ emailAddress: { address: to } }],
+      ...(others.length && { ccRecipients: others.map(address => ({ emailAddress: { address } })) }),
       attachments: attachments.map(a => ({
         '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.contentType, contentBytes: a.content
       } as Record<string, unknown>)).concat(logo && html.indexOf(`cid:${LOGO_ID}`) !== -1 ? [{

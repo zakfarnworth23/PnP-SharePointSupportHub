@@ -12,21 +12,21 @@
       "heading": "{team} has replied",
       "message": "Hi {first name},",
       "button": "View your request",
-      "footer": "You’re getting this because you sent this request. To answer, reply to this email or open the Support tab on any SharePoint page."
+      "footer": "You’re getting this because you sent this request, or are copied in on it. To answer, reply to this email or open the Support tab on any SharePoint page."
     },
     "Resolved": {
       "subject": "{subject}",
       "heading": "Your request is resolved",
       "message": "Hi {first name},",
       "button": "View your request",
-      "footer": "You’re getting this because you sent this request. If it isn’t fixed, reply to this email and we’ll look again."
+      "footer": "You’re getting this because you sent this request, or are copied in on it. If it isn’t fixed, reply to this email and we’ll look again."
     },
     "Status changed": {
       "subject": "{subject}",
       "heading": "Your request has a new status",
       "message": "Hi {first name},",
       "button": "View your request",
-      "footer": "You’re getting this because you sent this request. To answer, reply to this email or open the Support tab on any SharePoint page."
+      "footer": "You’re getting this because you sent this request, or are copied in on it. To answer, reply to this email or open the Support tab on any SharePoint page."
     },
     "Person replied": {
       "subject": "{tag} Update: {title}",

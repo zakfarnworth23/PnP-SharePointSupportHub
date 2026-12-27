@@ -3,18 +3,18 @@ jest.mock('@microsoft/sp-http', () => ({ SPHttpClient: { configurations: { v1: {
 import { DEFAULT_SETTINGS, matchesFilter, type ISupportHubService, type ITrackedRequest } from './ISupportHubService';
 import { findUnread, markSeen } from './unread';
 import { contrast, createHubTheme } from '../theme';
-import { attachmentNames, correctVersionDates, httpsUrl, readSites, siteKey, SupportHubService, type IServiceContext } from './SupportHubService';
+import { attachmentNames, correctVersionDates, httpsUrl, readCc, readSites, siteKey, SupportHubService, type IServiceContext } from './SupportHubService';
 import { buildEmail, REPLY_ABOVE, type IEmailContent } from './emails';
 
 const REQUEST = {
-  name: 'Alex Morgan', email: 'alex@contoso.com', site: '', location: 'Room 12', category: 'Audio Visual', equipment: 'Projector',
+  name: 'Alex Morgan', email: 'alex@contoso.com', site: '', cc: [], location: 'Room 12', category: 'Audio Visual', equipment: 'Projector',
   priority: 'High', subject: 'No picture <b>', description: 'Blank since 9am',
   attachments: [{ name: 'photo.jpg', contentType: 'image/jpeg', size: 3, content: 'QUJD' }]
 };
 
 const TRACKED: ITrackedRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'In progress', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 12', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', lastChangedByMe: false
+  location: 'Room 12', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], lastChangedByMe: false
 };
 
 function setup(body: unknown, ok: boolean = true): { service: SupportHubService; get: jest.Mock; post: jest.Mock; mail: jest.Mock; api: jest.Mock } {
@@ -104,6 +104,22 @@ describe('SupportHubService', () => {
     ]);
     await service.sendSupportRequest('it', { ...REQUEST, category: 'PC' });
     expect(mail.mock.calls[1][0].message.body.content).not.toContain('Projector');
+  });
+
+  it('copies people in, and keeps them with the request', async () => {
+    const { service, mail, post } = setup({ value: EMAILS, Id: 5 });
+    await service.getSettings();
+    // The team's own address and repeats are left out of the email.
+    const cc = ['jo@contoso.com', 'IT@contoso.com'];
+    await service.saveRequest('it', { ...REQUEST, attachments: [], cc });
+    expect(JSON.parse(post.mock.calls[0][2].body).Cc).toBe('jo@contoso.com;IT@contoso.com');
+    await service.sendSupportRequest('it', { ...REQUEST, cc }, 5);
+    await service.emailUpdate({ ...TRACKED, cc }, 'Hi');
+    expect(mail.mock.calls.map(call => call[0].message.ccRecipients)).toEqual([[{ emailAddress: { address: 'jo@contoso.com' } }], [{ emailAddress: { address: 'jo@contoso.com' } }]]);
+    await service.setCc(TRACKED, ['a@contoso.com']);
+    expect(JSON.parse(post.mock.calls[1][2].body)).toEqual({ Cc: 'a@contoso.com' });
+    expect(readCc(' Jo@contoso.com;;jo@contoso.com; nobody ;x@y.z')).toEqual(['jo@contoso.com', 'x@y.z']);
+    expect(readCc(null)).toEqual([]);
   });
 
   it('does not send an email without an address', async () => {

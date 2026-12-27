@@ -7,12 +7,12 @@ import { cleanEmail, readEntry, type IServiceContext } from './SupportHubService
 const SAM = { name: 'Sam Reid', email: 'sam@contoso.com', key: 'i:0#.f|membership|sam@contoso.com' };
 const REQUEST: IDeskRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', lastChangedByMe: false,
+  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], lastChangedByMe: false,
   priority: 'High', reporter: SAM, newReply: true
 };
 
 interface IAddress { emailAddress: { address: string } }
-interface IMail { subject: string; to: string; from?: string; replyTo?: string; text: string }
+interface IMail { subject: string; to: string; cc: string[]; from?: string; replyTo?: string; text: string }
 
 /** Answers each address with the first matching entry, and records what was sent. */
 const SETTINGS: [string, unknown] = ['Support Hub Settings', { value: [
@@ -34,10 +34,10 @@ function setup(answers: [string, unknown][], mailWorks: boolean = true, canSendA
         return reply(url);
       }
     },
-    msGraphClientFactory: { getClient: async () => ({ api: () => ({ post: async ({ message }: { message: { subject: string; toRecipients: IAddress[]; from?: IAddress; replyTo?: IAddress[]; body: { content: string } } }) => {
+    msGraphClientFactory: { getClient: async () => ({ api: () => ({ post: async ({ message }: { message: { subject: string; toRecipients: IAddress[]; ccRecipients?: IAddress[]; from?: IAddress; replyTo?: IAddress[]; body: { content: string } } }) => {
       if (!mailWorks) { throw new Error('no'); }
       if (message.from && !canSendAs) { throw Object.assign(new Error('Not allowed'), { statusCode: 403, code: 'ErrorSendAsDenied' }); }
-      mails.push({ subject: message.subject, to: message.toRecipients[0].emailAddress.address, from: message.from?.emailAddress.address,
+      mails.push({ subject: message.subject, to: message.toRecipients[0].emailAddress.address, cc: (message.ccRecipients || []).map(a => a.emailAddress.address), from: message.from?.emailAddress.address,
         replyTo: message.replyTo?.[0].emailAddress.address, text: message.body.content });
     } }) }) },
     pageContext: { web: { absoluteUrl: 'https://contoso.sharepoint.com/sites/SupportHub' }, user: { displayName: 'Priya Shah' } }
@@ -135,6 +135,19 @@ describe('HelpdeskService', () => {
     expect(refused.mails[0]).toMatchObject({ to: 'sam@contoso.com', from: undefined, replyTo: 'it@contoso.com' });
     // It was sent, so the flow must not send it again.
     expect(refused.sent).toHaveLength(1);
+  });
+
+  it('replies to everyone, unless told not to', async () => {
+    const { service, mails } = setup([SETTINGS, ['items(42)', { OData__UIVersionString: '3.0' }]]);
+    await service.getSettings();
+    const request = { ...REQUEST, cc: ['alex@contoso.com', 'sam@contoso.com'] };
+    await service.applyChanges(request, { reply: 'Hello' });
+    await service.applyChanges(request, { reply: 'Just you', onlyReporter: true });
+    await service.applyChanges(request, { status: 'Resolved' });
+    await service.applyChanges(request, { assignedTo: { id: 9, name: 'Tom', email: 'tom@contoso.com' } });
+    await service.emailMentions(request, 'x', [{ id: 9, name: 'Tom', email: 'tom@contoso.com' }], true);
+    expect(mails.map(m => [m.to, m.cc])).toEqual([['sam@contoso.com', ['alex@contoso.com']], ['sam@contoso.com', []], ['sam@contoso.com', ['alex@contoso.com']],
+      ['tom@contoso.com', []], ['tom@contoso.com', []]]);
   });
 
   it('brings the sites that staff can manage into one queue', async () => {

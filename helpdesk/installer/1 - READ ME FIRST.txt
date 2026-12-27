@@ -1,4 +1,4 @@
-SUPPORT HUB HELPDESK 1.4.0
+SUPPORT HUB HELPDESK 1.5.0
 
 The full page where IT Support and the Site Team manage requests. It is a separate
 app from the Support tab that staff use, but shares its lists, so the Support Hub
@@ -29,21 +29,21 @@ STEP 2: CHECK WHO HAS ACCESS
     Site Team Staff     see and manage Site Team requests only
   SharePoint enforces this. Owners of the site see both, so keep owners to a minimum.
 
-STEP 3: TURN ON EMAIL REPLIES (optional)
+STEP 3: TURN ON EMAILS (optional)
   In https://make.powerautomate.com: My flows > Import > Import Package (Legacy).
-  Import both zips from the Flows folder, pick your connections, then turn them on.
-  Use an account that is an owner of both teams' sites.
-    Shared mailbox    the account also needs access to that mailbox
+  Import each "emails" zip from the Flows folder, pick your connections, then turn it
+  on. Use an account that is an owner of both teams' sites.
+    Shared mailbox    the account needs Full Access and Send as on that mailbox
     Someone's own     that person must import it, signed in as themselves
+  If you have an earlier "receive replies" or "new requests from email" flow, delete
+  it. This does both jobs, and you would get everything twice.
 
-  "receive replies" puts answers to the Helpdesk's emails into the conversation.
-  "new requests from email" turns any other email to the shared mailbox into a
-  request, and emails the person its number. Only people with an account on your own
-  domains can do that. Everything else stays in the mailbox.
+  Replies go into the conversation, with their files. So do replies from anyone who
+  was copied in, even if they answered the first email.
+  New emails to a shared mailbox become requests, and the person gets the number.
+  People who are copied in show on the request, and get the replies.
+  Only people with an account on your own domains are included.
 
-  People can then answer any email the Helpdesk sends them, and their reply appears
-  in the conversation as plain text, without the quoted emails. Files attached to a
-  reply stay in the mailbox.
   Rest the mouse on a request to see its message. Each person can turn this off with
   the tick box in the menu.
   In a reply or a note, type @ and a name to email someone in your team about it.
