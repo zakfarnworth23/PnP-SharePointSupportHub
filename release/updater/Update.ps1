@@ -106,6 +106,7 @@ function Get-InstalledVersions($Tenant, $Apps) {
   $hubUrl = "https://$($Tenant.Name).sharepoint.com/sites/SupportHub"
   Connect-Site "https://$($Tenant.Name)-admin.sharepoint.com"
   $catalog = Get-PnPTenantAppCatalogUrl
+  $installed.CanEmail = Test-MailApproved
   $hub = Get-PnPTenantSite -Filter "Url -like '$hubUrl'" | Where-Object { $_.Url.TrimEnd('/') -eq $hubUrl }
   if ($catalog) {
     Connect-Site $catalog
@@ -164,6 +165,11 @@ try {
     Write-Host "`n$($app.name) $($app.version) ($(if ($installed.IsSetUp -and $has) { "you have $hasText" } else { 'new' }))" -ForegroundColor Cyan
     $app.notes | ForEach-Object { Write-Host "  - $_" }
     $new += @{ Key = $key; App = $app }
+  }
+  if ($installed.IsSetUp -and -not $installed.CanEmail) {
+    Write-Host "`nEmail has not been approved yet (Mail.Send), so no emails are being sent. Installing will put that right." -ForegroundColor Yellow
+    # The Helpdesk's installer does it.
+    if (@($new | ForEach-Object Key) -notcontains 'helpdesk') { $new += @{ Key = 'helpdesk'; App = $latest.apps.helpdesk } }
   }
   if (-not $new) {
     if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Install again anyway?")) { return }

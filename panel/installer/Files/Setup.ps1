@@ -324,7 +324,7 @@ try {
   }
 
   Write-Step 'Step 6 of 6: Permission to send email'
-  Approve-Mail
+  Approve-Mail 'support-hub.sppkg'
   }
 
   Write-Host "`n$(if ($Update) { 'UPDATE FINISHED' } else { 'SETUP FINISHED' })" -ForegroundColor Green

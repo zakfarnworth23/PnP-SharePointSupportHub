@@ -15,7 +15,9 @@ function Find-Answers {
   $kept = Get-ChildItem $answersFolder -Filter 'answers*.json' -File -ErrorAction SilentlyContinue |
     Sort-Object @{ Expression = { $_.Name -ne 'answers.json' } }, LastWriteTime -Descending | Select-Object -First 1
   if ($kept) { return $kept.FullName }
-  $places = @($root, [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $HOME 'Downloads'), (Split-Path $root), (Split-Path (Split-Path $root)))
+  $places = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $HOME 'Downloads'))
+  # Next to this installer too, but not when the updater runs this from a temporary folder.
+  if ((Split-Path $PSScriptRoot -Leaf) -eq 'Files') { $places += $root, (Split-Path $root), (Split-Path (Split-Path $root)) }
   $places | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique |
     ForEach-Object { Get-ChildItem $_ -Filter 'answers.json' -File -Recurse -Depth 4 -ErrorAction SilentlyContinue } |
     Where-Object { $_.Directory.Name -eq 'Files' -and (Test-Path (Join-Path $_.DirectoryName 'Setup.ps1')) } |
@@ -270,22 +272,35 @@ function Clear-SignIn {
   try { Disconnect-PnPOnline -ClearPersistedLogin -WarningAction SilentlyContinue } catch { Write-Verbose 'Nothing to clear.' }
 }
 
-function Approve-Mail {
-  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send.'
+function Test-MailApproved {
+  return [bool] (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains 'Mail.Send' })
+}
+
+# Lets the apps send email. Uploading an app asks SharePoint for this, but a new tenant can be slow to show the request, or
+# lose it, so this waits and then uploads the app again.
+function Approve-Mail([string] $FileName) {
+  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send. If it is not there, run this again.'
   Invoke-Optional $manual {
     Connect-Site $adminUrl
-    if (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains 'Mail.Send' }) {
-      Write-Host '  Already approved.'
-      return
-    }
-    $request = Get-PnPTenantServicePrincipalPermissionRequests | Where-Object Scope -eq 'Mail.Send' | Select-Object -First 1
-    if (-not $request) { throw 'The request is not showing yet.' }
-    Write-Host '  Emails are sent from the signed-in person''s own mailbox, which needs Mail.Send.'
+    if (Test-MailApproved) { Write-Host '  Already approved.'; return }
+    Write-Host '  Emails are sent from the signed-in person''s own mailbox, which needs Mail.Send. Without it, no emails are sent.'
     Write-Host '  SharePoint gives this to every SPFx add-in in your organisation, not only Support Hub.'
-    if (Confirm-Yes 'Approve Mail.Send?') {
-      Approve-PnPTenantServicePrincipalPermissionRequest -RequestId $request.Id -Force | Out-Null
-      Write-Host '  Approved.'
+    if (-not (Confirm-Yes 'Approve Mail.Send?')) { $todo.Add($manual); return }
+    # What SharePoint gives the permission to. It can be turned off, or not made yet.
+    if (-not (Get-PnPTenantServicePrincipal).AccountEnabled) { Enable-PnPTenantServicePrincipal -Force | Out-Null }
+    for ($try = 1; ; $try++) {
+      $request = Get-PnPTenantServicePrincipalPermissionRequests | Where-Object Scope -eq 'Mail.Send' | Select-Object -First 1
+      if ($request) { break }
+      if ($try -ge 24) { throw 'SharePoint is not showing the request.' }
+      if ($try -eq 1) { Write-Host '  Waiting for SharePoint to show the request. This can take a few minutes...' }
+      if ($try -eq 6) {
+        Write-Host '  Uploading the app again, so that SharePoint asks again...'
+        Publish-App $FileName
+        Connect-Site $adminUrl
+      }
+      Start-Sleep -Seconds 10
     }
-    else { $todo.Add($manual) }
+    Approve-PnPTenantServicePrincipalPermissionRequest -RequestId $request.Id -Force | Out-Null
+    Write-Host '  Approved. Close any open SharePoint tabs, and allow a few minutes before you send a test.'
   }
 }

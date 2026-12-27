@@ -136,7 +136,7 @@ try {
   Publish-App 'support-hub-helpdesk.sppkg'
 
   Write-Step 'Step 4 of 5: Permission to send email'
-  Approve-Mail
+  Approve-Mail 'support-hub-helpdesk.sppkg'
 
   Write-Step 'Step 5 of 5: Helpdesk page'
   Invoke-Optional 'Helpdesk page: wait 15 minutes, then run this again. It carries on from here.' {
