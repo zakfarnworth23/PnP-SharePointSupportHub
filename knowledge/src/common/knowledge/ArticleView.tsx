@@ -95,7 +95,7 @@ export const ArticleView: React.FC<IArticleViewProps> = ({ service, area, articl
                 // Cleaned by readContent.
                 return <div key={index} dangerouslySetInnerHTML={{ __html: block.html }} />;
               case 'picture':
-                return <figure key={index}><img src={block.url} alt={block.alt} loading="lazy" />{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
+                return <figure key={index} style={{ textAlign: block.align }}><img src={block.url} alt={block.alt} width={block.width} loading="lazy" />{block.caption && <figcaption>{block.caption}</figcaption>}</figure>;
               case 'line':
                 return <hr key={index} />;
               default:

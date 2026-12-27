@@ -611,7 +611,8 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
 
 .previewButton {
   position: fixed;
-  bottom: 24px;
+  // Above the menu that SharePoint puts along the bottom of a narrow window.
+  bottom: 72px;
   left: 96px;
   z-index: 1000;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);

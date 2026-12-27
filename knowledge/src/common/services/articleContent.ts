@@ -3,10 +3,12 @@ import DOMPurify from 'dompurify';
 /** Part of an article, in the order it's read. */
 export type IArticleBlock =
   | { kind: 'text'; html: string }
-  | { kind: 'picture'; url: string; alt: string; caption: string }
+  | { kind: 'picture'; url: string; alt: string; caption: string; width?: string; align?: Align }
   | { kind: 'line' }
   /** Something that only SharePoint's own page can show, such as a video. */
   | { kind: 'other'; name: string };
+
+type Align = 'left' | 'center' | 'right';
 
 export interface IHeading {
   id: string;
@@ -27,9 +29,19 @@ interface IControl {
   position?: { zoneIndex?: number; sectionIndex?: number; controlIndex?: number };
   webPartData?: {
     title?: string;
-    properties?: { altText?: string; imageSource?: string };
+    properties?: { altText?: string; imageSource?: string; captionText?: string; alignment?: string; resizeCoefficient?: number; resizeDesiredWidth?: number };
     serverProcessedContent?: { imageSources?: Record<string, string>; searchablePlainTexts?: Record<string, string> };
   };
+}
+
+const toAlign = (value: string | null | undefined): Align | undefined => // eslint-disable-line @rushstack/no-new-null
+  (['left', 'center', 'right'] as Align[]).filter(align => align === (value || '').toLowerCase())[0];
+
+/** The size someone dragged a picture to in SharePoint's editor, or empty if they left it alone. */
+function chosenWidth(box: Element): string {
+  const read = (name: string): number => Number(box.getAttribute(`data-${name}`)) || 0;
+  const [width, natural, percentage] = [read('width'), read('imagenaturalwidth'), read('widthpercentage')];
+  return width > 0 && natural > 0 && width < natural ? String(Math.round(width)) : percentage > 0 && percentage < 100 ? `${Math.max(1, Math.round(percentage))}%` : '';
 }
 
 /** The address if it's safe to show a picture from, or empty. */
@@ -50,12 +62,30 @@ export function cleanHtml(html: string, site: string): string {
     const image: HTMLImageElement = document.createElement('img');
     image.setAttribute('src', box.getAttribute('data-imageurl') || '');
     image.setAttribute('alt', box.getAttribute('data-alttext') || box.getAttribute('data-alt') || '');
-    box.replaceWith(image);
+    image.setAttribute('width', chosenWidth(box));
+    const figure: HTMLElement = document.createElement('figure');
+    figure.setAttribute('align', toAlign(box.getAttribute('data-alignment')) || '');
+    const address: string | null = box.getAttribute('data-linkurl');
+    if (address) {
+      const link: HTMLAnchorElement = document.createElement('a');
+      link.setAttribute('href', address);
+      link.appendChild(image);
+      figure.appendChild(link);
+    } else {
+      figure.appendChild(image);
+    }
+    const caption: string = (box.getAttribute('data-captiontext') || '').trim();
+    if (caption) {
+      const text: HTMLElement = document.createElement('figcaption');
+      text.textContent = caption;
+      figure.appendChild(text);
+    }
+    box.replaceWith(figure);
   });
   const clean: DocumentFragment | null = DOMPurify.sanitize(body.innerHTML, {
     ALLOWED_TAGS: ['p', 'br', 'h2', 'h3', 'h4', 'h5', 'strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'ul', 'ol', 'li', 'a', 'blockquote', 'pre', 'code',
       'table', 'thead', 'tbody', 'tr', 'th', 'td', 'figure', 'figcaption', 'img', 'span', 'div', 'hr'],
-    ALLOWED_ATTR: ['href', 'src', 'alt', 'start', 'colspan', 'rowspan'],
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'width', 'align', 'start', 'colspan', 'rowspan'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
     RETURN_DOM_FRAGMENT: true
@@ -66,6 +96,14 @@ export function cleanHtml(html: string, site: string): string {
   Array.from(clean.querySelectorAll('img')).forEach(image => {
     const url: string = pictureUrl(image.getAttribute('src'), site);
     if (url) { image.setAttribute('src', url); image.setAttribute('loading', 'lazy'); } else { image.remove(); }
+  });
+  Array.from(clean.querySelectorAll('[width]')).forEach(element => {
+    if (element.tagName !== 'IMG' || !/^\d{1,4}%?$/.test(element.getAttribute('width') || '')) { element.removeAttribute('width'); }
+  });
+  Array.from(clean.querySelectorAll<HTMLElement>('[align]')).forEach(element => {
+    const align: Align | undefined = toAlign(element.getAttribute('align'));
+    element.removeAttribute('align');
+    if (align) { element.style.textAlign = align; }
   });
   Array.from(clean.querySelectorAll('a')).forEach(link => {
     link.setAttribute('target', '_blank');
@@ -103,7 +141,13 @@ export function readContent(canvas: string | undefined, site: string): { blocks:
       const content = data.serverProcessedContent || {};
       const url: string = id === PICTURE || id === TITLE_AREA ? pictureUrl(content.imageSources?.imageSource || data.properties?.imageSource, site) : '';
       if (url) {
-        blocks.push({ kind: 'picture', url, alt: data.properties?.altText || '', caption: content.searchablePlainTexts?.captionText || '' });
+        const { altText = '', captionText = '', alignment, resizeCoefficient = 1, resizeDesiredWidth = 0 } = data.properties || {};
+        const resized: boolean = id === PICTURE && resizeCoefficient > 0 && resizeCoefficient < 1;
+        blocks.push({
+          kind: 'picture', url, alt: altText, caption: content.searchablePlainTexts?.captionText || captionText,
+          width: resized ? resizeDesiredWidth > 0 ? String(Math.round(resizeDesiredWidth)) : `${Math.round(resizeCoefficient * 100)}%` : undefined,
+          align: toAlign(alignment)
+        });
       } else if (id === LINE) {
         blocks.push({ kind: 'line' });
       } else if ([FOOTER, SPACE, PICTURE, TITLE_AREA].indexOf(id) === -1) {
