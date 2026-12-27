@@ -100,16 +100,18 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
   };
 
   const change = async (changes: IDeskChanges, files: IAttachment[] = []): Promise<boolean> => run(async () => {
-    if (!await service.applyChanges(request, changes, files)) {
-      setWarning('That was saved, but an email about it couldn’t be sent.');
+    const problem: string | undefined = await service.applyChanges(request, changes, files);
+    if (problem) {
+      setWarning(`That was saved, but an email about it couldn’t be sent. ${problem}`);
     }
   }, 'That couldn’t be saved. Try again.');
 
   /** Emails anyone named with @, after the reply or note itself has been saved. */
   const tellMentioned = async (text: string, isNote: boolean): Promise<void> => {
     const people = findMentions(text, data.staff);
-    if (people.length && !await service.emailMentions(request, text, people, isNote)) {
-      setWarning('That was saved, but someone you mentioned couldn’t be emailed.');
+    const problem: string | undefined = people.length ? await service.emailMentions(request, text, people, isNote) : undefined;
+    if (problem) {
+      setWarning(`That was saved, but someone you mentioned couldn’t be emailed. ${problem}`);
     }
   };
 

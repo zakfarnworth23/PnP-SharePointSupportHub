@@ -4,6 +4,7 @@ import { Version } from '@microsoft/sp-core-library';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
 
 import { Helpdesk } from '../../common/helpdesk/Helpdesk';
+import { signInAddress } from '../../common/services/SupportHubService';
 import { HelpdeskService } from '../../common/services/HelpdeskService';
 
 export interface IHelpdeskWebPartProps {
@@ -22,7 +23,7 @@ export default class HelpdeskWebPart extends BaseClientSideWebPart<IHelpdeskWebP
     this._root.render(React.createElement(Helpdesk, {
       service: this._service,
       userName: user.displayName,
-      userEmail: user.email,
+      userEmail: user.email || signInAddress(user.loginName),
       version: this.manifest.version
     }));
   }

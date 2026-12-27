@@ -3,7 +3,7 @@ import type { IAttachment } from './attachments';
 import {
   RESOLVED, TEAMS, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest, type TeamKey
 } from './ISupportHubService';
-import { byReporter, readEntry, REPLY_ABOVE, SupportHubService, type IItemVersion } from './SupportHubService';
+import { byReporter, readEntry, REPLY_ABOVE, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
 
 export interface IPerson {
   name: string;
@@ -74,11 +74,12 @@ export interface IHelpdeskService extends ISupportHubService {
   getStaff(team: TeamKey): Promise<IStaffMember[]>;
   getStatuses(team: TeamKey): Promise<string[]>;
   /** Saves everything together. Resolves to false if it was saved but an email couldn't be sent. */
-  applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments?: IAttachment[]): Promise<boolean>;
+  /** Returns why, if it was saved but an email about it couldn't be sent. */
+  applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments?: IAttachment[]): Promise<string | undefined>;
   markRead(request: IDeskRequest): Promise<void>;
   addNote(request: IDeskRequest, text: string): Promise<void>;
   /** Emails people mentioned with @ in a reply or note. Resolves to false if any email couldn't be sent. */
-  emailMentions(request: IDeskRequest, text: string, people: IStaffMember[], isNote: boolean): Promise<boolean>;
+  emailMentions(request: IDeskRequest, text: string, people: IStaffMember[], isNote: boolean): Promise<string | undefined>;
   /** Moves a request to the other team and returns its new number. */
   passOn(request: IDeskRequest, to: TeamKey, toEmail: string): Promise<number>;
   logRequest(team: TeamKey, person: IPerson, request: ISupportRequest): Promise<number>;
@@ -220,7 +221,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         description: item.Description || '',
         priority: item.Priority || 'Normal',
         newReply: item.NewReply === 'Yes',
-        reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || '', key: item.Author?.Name || '' },
+        reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || signInAddress(item.Author?.Name), key: item.Author?.Name || '' },
         assignedTo: item.AssignedTo ? { id: item.AssignedTo.Id, name: item.AssignedTo.Title } : undefined,
         lastChangedByMe: false
       };
@@ -250,14 +251,16 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   public async getStaff(team: TeamKey): Promise<IStaffMember[]> {
     const site: string = `${this._teamSites[team]}/_api/web`;
     const [group, me] = await Promise.all([
-      this._get<{ value: { Id: number; Title: string; Email: string; PrincipalType: number }[] }>(
-        `${site}/sitegroups/getByName('${encodeURIComponent(TEAMS[team].staffGroup)}')/users?$select=Id,Title,Email,PrincipalType`
+      this._get<{ value: { Id: number; Title: string; Email?: string; LoginName?: string; PrincipalType: number }[] }>(
+        `${site}/sitegroups/getByName('${encodeURIComponent(TEAMS[team].staffGroup)}')/users?$select=Id,Title,Email,LoginName,PrincipalType`
       ).catch(() => ({ value: [] })),
-      this._get<{ Id: number; Title: string; Email: string }>(`${site}/currentuser?$select=Id,Title,Email`)
+      this._get<{ Id: number; Title: string; Email?: string; LoginName?: string }>(`${site}/currentuser?$select=Id,Title,Email,LoginName`)
     ]);
-    const staff: IStaffMember[] = group.value.filter(u => u.PrincipalType === 1).map(u => ({ id: u.Id, name: u.Title, email: u.Email }));
+    // A new tenant can take a day or more to fill in people's email addresses.
+    const addressOf = (user: { Email?: string; LoginName?: string }): string => user.Email || signInAddress(user.LoginName);
+    const staff: IStaffMember[] = group.value.filter(u => u.PrincipalType === 1).map(u => ({ id: u.Id, name: u.Title, email: addressOf(u) }));
     if (!staff.some(person => person.id === me.Id)) {
-      staff.push({ id: me.Id, name: me.Title, email: me.Email });
+      staff.push({ id: me.Id, name: me.Title, email: addressOf(me) });
     }
     return staff.sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -267,7 +270,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     return field.Choices || [];
   }
 
-  public async applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments: IAttachment[] = []): Promise<boolean> {
+  public async applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments: IAttachment[] = []): Promise<string | undefined> {
     const filesSaved: boolean = await this._uploadAttachments(request.team, request.id, attachments);
     if (!filesSaved) {
       throw new Error('An attachment could not be saved.');
@@ -294,20 +297,20 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     }
     await this._merge(url, fields);
 
-    let emailed: boolean = true;
+    let problem: string | undefined;
     if (tellReporter) {
       try {
         await this._emailReporter(request, changes, statusChanged, attachments);
-      } catch {
-        emailed = false;
+      } catch (error) {
+        problem = (error as Error).message;
         // Hand it back to the flow, if it has been set up, to try instead.
         await this._merge(url, { NotifiedVersion: String(version) }).catch(() => undefined);
       }
     }
     if (changes.assignedTo && changes.assignedTo.id !== request.assignedTo?.id) {
-      emailed = await this._emailAssignee(request, changes.assignedTo).then(() => emailed, () => false);
+      await this._emailAssignee(request, changes.assignedTo).catch(error => { problem = problem || (error as Error).message; });
     }
-    return emailed;
+    return problem;
   }
 
   public async markRead(request: IDeskRequest): Promise<void> {
@@ -320,15 +323,15 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     }));
   }
 
-  public async emailMentions(request: IDeskRequest, text: string, people: IStaffMember[], isNote: boolean): Promise<boolean> {
-    const sent: boolean[] = await Promise.all(people.map(person => this._sendMail(person.email, {
+  public async emailMentions(request: IDeskRequest, text: string, people: IStaffMember[], isNote: boolean): Promise<string | undefined> {
+    const problems: (string | undefined)[] = await Promise.all(people.map(person => this._sendMail(person.email, {
       subject: this._staffSubject(request, 'You were mentioned'),
       body: {
         contentType: 'Text',
         content: `${isNote ? 'In an internal note' : `In a reply to ${request.reporter.name}`}:\n\n${text}\n\nOpen the request: ${this._requestLink(request.team, request.id)}`
       }
-    }).then(() => true, () => false)));
-    return sent.every(Boolean);
+    }).then(() => undefined, error => `${person.name}: ${(error as Error).message}`)));
+    return problems.filter(Boolean).join(' ') || undefined;
   }
 
   public async passOn(request: IDeskRequest, to: TeamKey, toEmail: string): Promise<number> {

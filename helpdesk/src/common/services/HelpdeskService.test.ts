@@ -1,5 +1,6 @@
 jest.mock('@microsoft/sp-http', () => ({ SPHttpClient: { configurations: { v1: {} } } }), { virtual: true });
 
+import { explainMailError } from './SupportHubService';
 import { buildReport, buildThread, HelpdeskService, parsePerson, type IDeskRequest } from './HelpdeskService';
 import { cleanEmail, readEntry, type IServiceContext } from './SupportHubService';
 
@@ -46,7 +47,7 @@ describe('HelpdeskService', () => {
 
   it('saves a reply, emails the person and stops the flow sending it again', async () => {
     const { service, sent, mails } = setup([['items(42)', { OData__UIVersionString: '3.0' }]]);
-    expect(await service.applyChanges(REQUEST, { reply: 'On our way', status: 'Resolved' })).toBe(true);
+    expect(await service.applyChanges(REQUEST, { reply: 'On our way', status: 'Resolved' })).toBeUndefined();
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ Updates: 'On our way', Status: 'Resolved', NewReply: '', NewForUser: 'Yes', NotifiedVersion: '2048' });
     expect(sent[0].body.ResolvedDate).toBeTruthy();
@@ -56,7 +57,7 @@ describe('HelpdeskService', () => {
 
   it('hands a reply back to the flow if the email fails', async () => {
     const { service, sent } = setup([['items(42)', { OData__UIVersionString: '3.0' }]], false);
-    expect(await service.applyChanges(REQUEST, { reply: 'Hello' })).toBe(false);
+    expect(await service.applyChanges(REQUEST, { reply: 'Hello' })).toContain('no');
     expect(sent[1].body).toEqual({ NotifiedVersion: '1536' });
   });
 
@@ -69,10 +70,30 @@ describe('HelpdeskService', () => {
 
   it('emails people who are mentioned, in a way that can’t be answered into the conversation', async () => {
     const { service, mails } = setup([]);
-    expect(await service.emailMentions(REQUEST, '@Tom Baker can you look?', [{ id: 9, name: 'Tom Baker', email: 'tom@contoso.com' }], true)).toBe(true);
+    expect(await service.emailMentions(REQUEST, '@Tom Baker can you look?', [{ id: 9, name: 'Tom Baker', email: 'tom@contoso.com' }], true)).toBeUndefined();
     expect(mails[0].to).toBe('tom@contoso.com');
     expect(mails[0].text).toContain('can you look?');
     expect(mails[0].subject).not.toContain('#');
+  });
+
+  it('uses the sign-in address of people whose email address SharePoint has not filled in', async () => {
+    const { service } = setup([
+      ['sitegroups', { value: [
+        { Id: 9, Title: 'Tom Baker', Email: '', LoginName: 'i:0#.f|membership|tom@contoso.com', PrincipalType: 1 },
+        { Id: 10, Title: 'A Guest', Email: '', LoginName: 'i:0#.f|membership|guest_x.com#ext#@contoso.onmicrosoft.com', PrincipalType: 1 }
+      ] }],
+      ['currentuser', { Id: 5, Title: 'Priya Shah', Email: 'priya@contoso.com', LoginName: 'i:0#.f|membership|other@contoso.com' }]
+    ]);
+    const staff = await service.getStaff('it');
+    expect(staff.map(s => s.email)).toEqual(['', 'priya@contoso.com', 'tom@contoso.com']);
+    expect(await service.emailMentions(REQUEST, 'x', staff, true)).toBe('A Guest: SharePoint has no email address for them.');
+  });
+
+  it('says why an email was not sent', () => {
+    expect(explainMailError({ statusCode: 403, code: 'ErrorAccessDenied', message: 'Access is denied.' })).toContain('approved');
+    expect(explainMailError(new Error('AADSTS65001: The user or administrator has not consented'))).toContain('approved');
+    expect(explainMailError({ statusCode: 404, code: 'MailboxNotEnabledForRESTAPI', message: 'The mailbox is inactive.' })).toContain('mailbox');
+    expect(explainMailError({ statusCode: 429, message: 'Too many requests' })).toBe('Microsoft 365 said: Too many requests');
   });
 
   it('passes a request on without its private notes', async () => {

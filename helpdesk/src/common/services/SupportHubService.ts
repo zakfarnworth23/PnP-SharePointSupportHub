@@ -180,6 +180,25 @@ export function emailBody(request: ISupportRequest, link?: string): string {
   return lines.join('\n');
 }
 
+/** Why Microsoft 365 wouldn't send an email, for the person who tried. */
+export function explainMailError(error: unknown): string {
+  const { statusCode, code, message } = (error || {}) as { statusCode?: number; code?: string; message?: string };
+  const text: string = `${code || ''} ${message || ''}`;
+  if (/mailbox/i.test(text)) {
+    return 'Your account doesn’t have a mailbox to send from.';
+  }
+  if (statusCode === 401 || statusCode === 403 || /AADSTS65001|consent|AccessDenied/i.test(text)) {
+    return 'Sending email hasn’t been approved yet. An administrator needs to approve Mail.Send, then reopen this page.';
+  }
+  return `Microsoft 365 said: ${message || code || 'nothing about why'}`;
+}
+
+/** The address someone signs in with, from a SharePoint login name such as i:0#.f|membership|sam@contoso.com. */
+export function signInAddress(loginName: string | undefined): string {
+  const address: string = (loginName || '').split('|').pop() || '';
+  return address.indexOf('@') > 0 && address.indexOf('#') === -1 ? address : '';
+}
+
 export class SupportHubService implements ISupportHubService {
   protected readonly _siteUrl: string;
   /** Where each team's list is. Set from the settings; the Support Hub site until then. */
@@ -495,17 +514,21 @@ export class SupportHubService implements ISupportHubService {
 
   protected async _sendMail(to: string, message: Record<string, unknown>, replyTo?: string): Promise<void> {
     if (!to) {
-      throw new Error('No email address is set for this team.');
+      throw new Error('SharePoint has no email address for them.');
     }
-    const client = await this._context.msGraphClientFactory.getClient('3');
-    await client.api('/me/sendMail').post({
-      message: {
-        ...message,
-        toRecipients: [{ emailAddress: { address: to } }],
-        ...(replyTo && { replyTo: [{ emailAddress: { address: replyTo } }] })
-      },
-      saveToSentItems: true
-    });
+    try {
+      const client = await this._context.msGraphClientFactory.getClient('3');
+      await client.api('/me/sendMail').post({
+        message: {
+          ...message,
+          toRecipients: [{ emailAddress: { address: to } }],
+          ...(replyTo && { replyTo: [{ emailAddress: { address: replyTo } }] })
+        },
+        saveToSentItems: true
+      });
+    } catch (error) {
+      throw new Error(explainMailError(error));
+    }
   }
 
   /** Only sites in this tenant are used; anything else falls back to the Support Hub site. */

@@ -1,3 +1,5 @@
+Emails work for people whose email address SharePoint has not filled in yet
+If an email cannot be sent, it says why
 Opening a request now clears its New reply highlight
 Requests, replies and internal notes now refresh by themselves
 Hover over a request to see its message, with an option to turn it off
