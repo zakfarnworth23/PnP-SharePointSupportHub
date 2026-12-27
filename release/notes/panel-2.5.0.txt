@@ -1,3 +1,4 @@
+Raise a request for someone else. They own it, and you’re copied in
 Copy people in when you send a request, or later. They get the emails too
 More than one site, each with its own locked lists, staff and email addresses
 Emails have a new design with your logo, and you can edit them in a SharePoint list

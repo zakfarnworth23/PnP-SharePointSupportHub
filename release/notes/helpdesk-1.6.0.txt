@@ -1,3 +1,4 @@
+Requests show who raised them, if it was for someone else
 Replies go to everyone who is copied in, or just to one person if you choose
 People who are copied in on an email show on the request, and their replies are in the conversation
 More than one site: filter by site, and staff only see the sites they have access to

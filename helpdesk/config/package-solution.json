@@ -3,7 +3,7 @@
   "solution": {
     "name": "support-hub-helpdesk",
     "id": "c1f4a5de-6a0b-4d3c-8f5e-2b7d90e3a614",
-    "version": "1.5.0.0",
+    "version": "1.6.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "developer": {
@@ -29,7 +29,7 @@
         "title": "Support Hub Helpdesk",
         "description": "The Helpdesk web part.",
         "id": "5e8b2c77-91d4-4f0a-b6c3-0d4a7e52f918",
-        "version": "1.5.0.0"
+        "version": "1.6.0.0"
       }
     ],
     "webApiPermissionRequests": [

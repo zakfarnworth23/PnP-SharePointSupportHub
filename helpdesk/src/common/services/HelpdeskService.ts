@@ -4,7 +4,7 @@ import {
   isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
   type TeamKey
 } from './ISupportHubService';
-import { byReporter, readCc, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
+import { byReporter, parsePerson, readCc, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
 
 export type { IPerson } from './ISupportHubService';
 
@@ -101,6 +101,7 @@ interface IDeskItem {
   NewReply?: string;
   OnBehalfOf?: string;
   Cc?: string;
+  RaisedBy?: string;
   Author?: { Title?: string; EMail?: string; Name?: string };
   AssignedTo?: { Id: number; Title: string };
 }
@@ -112,16 +113,6 @@ const MONTHS: number = 6;
 const firstName = (name: string): string => name.trim().split(/\s+/)[0];
 const categoryOf = (request: { category: string; equipment: string }): string =>
   isAudioVisual(request.category) && request.equipment ? `${request.category}, ${request.equipment}` : request.category;
-
-/** Who a request is really from, when a member of staff put it in the list. */
-export function parsePerson(value: string | undefined): IPerson | undefined {
-  try {
-    const person: IPerson = JSON.parse(value || '');
-    return person.name && person.email && person.key ? { name: person.name, email: person.email, key: person.key } : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** Turns the versions of a request, newest first, into the replies and changes made to it, oldest first. */
 export function buildThread(versions: IItemVersion[]): IThreadEntry[] {
@@ -207,7 +198,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   private async _getQueueAt(team: TeamKey, site: string, resolved: boolean): Promise<IDeskRequest[]> {
     const equipment: string = team === 'it' ? ',Equipment' : '';
     const data = await this._get<{ value: IDeskItem[] }>(
-      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf,Cc` +
+      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf,Cc,RaisedBy` +
       `${equipment},Author/Title,Author/EMail,Author/Name,AssignedTo/Id,AssignedTo/Title&$expand=Author,AssignedTo` +
       (resolved ? `&$filter=Status eq '${RESOLVED}'&$orderby=Id desc&$top=300` : `&$filter=Status ne '${RESOLVED}'&$orderby=Id desc&$top=1000`)
     );
@@ -229,6 +220,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         equipment: item.Equipment || '',
         description: item.Description || '',
         cc: readCc(item.Cc),
+        raisedBy: item.RaisedBy || '',
         priority: item.Priority || 'Normal',
         newReply: item.NewReply === 'Yes',
         reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || signInAddress(item.Author?.Name), key: item.Author?.Name || '' },
@@ -370,6 +362,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       Description: description,
       // This team can't change the other team's list, so they link it to the person when they open it.
       OnBehalfOf: JSON.stringify(request.reporter),
+      ...(request.raisedBy && { RaisedBy: request.raisedBy }),
       ...(request.cc.length && { Cc: request.cc.join(';') })
     });
     const passed: IRequestRef = { team: to, site: request.site, id };
@@ -400,6 +393,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       Priority: request.priority,
       Description: request.description,
       OnBehalfOf: JSON.stringify(person),
+      RaisedBy: this._userName(),
       ...(request.cc.length && { Cc: request.cc.join(';') })
     });
     const ref: IRequestRef = { team, site, id };
@@ -451,20 +445,6 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     let binary: string = '';
     bytes.forEach(byte => { binary += String.fromCharCode(byte); });
     return { name: file.name, contentType: 'application/octet-stream', size: bytes.length, content: btoa(binary) };
-  }
-
-  /** Makes the person the creator of the request, so that they can see it and reply to it in the panel. */
-  private async _linkToPerson(ref: IRequestRef, person: IPerson): Promise<void> {
-    const response: SPHttpClientResponse = await this._context.spHttpClient.post(
-      `${this._itemUrl(ref)}/ValidateUpdateListItem`,
-      SPHttpClient.configurations.v1,
-      { body: JSON.stringify({ formValues: [{ FieldName: 'Author', FieldValue: JSON.stringify([{ Key: person.key }]) }], bNewDocumentUpdate: true }) }
-    );
-    const result = await this._read<{ value: { HasException: boolean }[] }>(response);
-    if (result.value.some(field => field.HasException)) {
-      throw new Error('SharePoint did not accept the person.');
-    }
-    await this._merge(this._itemUrl(ref), { OnBehalfOf: '' });
   }
 
   private async _emailReporter(request: IDeskRequest, changes: IDeskChanges, statusChanged: boolean, attachments: IAttachment[]): Promise<string | undefined> {

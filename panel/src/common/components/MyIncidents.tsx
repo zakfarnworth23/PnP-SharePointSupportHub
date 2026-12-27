@@ -136,6 +136,7 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
         <dt>Location</dt><dd>{request.location}</dd>
         <dt>Category</dt><dd>{request.category}{request.equipment && ` (${request.equipment})`}</dd>
         <dt>Problem</dt><dd>{request.description}</dd>
+        {request.raisedBy && <><dt>Raised by</dt><dd>{request.raisedBy}</dd></>}
         <dt>CC</dt>
         <dd title={request.cc.join(', ')}>{request.cc.map(nameOf).join(', ')}{request.cc.length > 0 && ' '}
           <button type="button" className={styles.linkButton} aria-expanded={editCc} onClick={() => setEditCc(!editCc)}>{editCc ? 'Done' : request.cc.length ? 'Change' : 'Add'}</button>

@@ -1,13 +1,13 @@
 jest.mock('@microsoft/sp-http', () => ({ SPHttpClient: { configurations: { v1: {} } } }), { virtual: true });
 
 import { explainMailError } from './SupportHubService';
-import { buildReport, buildThread, HelpdeskService, parsePerson, type IDeskRequest } from './HelpdeskService';
-import { cleanEmail, readEntry, type IServiceContext } from './SupportHubService';
+import { buildReport, buildThread, HelpdeskService, type IDeskRequest } from './HelpdeskService';
+import { cleanEmail, parsePerson, readEntry, type IServiceContext } from './SupportHubService';
 
 const SAM = { name: 'Sam Reid', email: 'sam@contoso.com', key: 'i:0#.f|membership|sam@contoso.com' };
 const REQUEST: IDeskRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], lastChangedByMe: false,
+  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', lastChangedByMe: false,
   priority: 'High', reporter: SAM, newReply: true
 };
 
@@ -173,7 +173,8 @@ describe('HelpdeskService', () => {
       ['items?', { value: [{ Id: 7, Title: 'x', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-01T00:00:00Z', OnBehalfOf: JSON.stringify(SAM), Author: { Title: 'Priya' } }] }]]);
     expect((await service.getQueue('siteTeam', false))[0].reporter).toEqual(SAM);
     expect(JSON.stringify(sent[0].body)).toContain('membership|sam@contoso.com');
-    expect(sent[1].body).toEqual({ OnBehalfOf: '' });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0].body)).toContain('{"FieldName":"OnBehalfOf","FieldValue":""}');
   });
 
   it('builds the conversation and history from the versions', () => {

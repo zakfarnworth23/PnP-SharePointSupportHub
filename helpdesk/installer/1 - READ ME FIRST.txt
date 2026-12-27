@@ -1,4 +1,4 @@
-SUPPORT HUB HELPDESK 1.5.0
+SUPPORT HUB HELPDESK 1.6.0
 
 The full page where IT Support and the Site Team manage requests. It is a separate
 app from the Support tab that staff use, but shares its lists, so the Support Hub

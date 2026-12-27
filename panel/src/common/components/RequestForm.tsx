@@ -8,7 +8,7 @@ import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
 import { PeopleField } from './PeopleField';
 import {
-  isAudioVisual, PRIORITIES, type IFormChoices, type ISavedRequest, type ISite, type ISupportHubService, type ISupportRequest, type ITeam
+  isAudioVisual, PRIORITIES, type IFormChoices, type IPerson, type ISavedRequest, type ISite, type ISupportHubService, type ISupportRequest, type ITeam
 } from '../services/ISupportHubService';
 import { readStored, store } from '../services/unread';
 import { formatSize, MAX_TOTAL_BYTES, readAttachment, totalSize, type IAttachment } from '../services/attachments';
@@ -46,6 +46,8 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
   const [error, setError] = React.useState('');
   // Set once the request is in the list, so a retry only resends the email.
   const [saved, setSaved] = React.useState<ISavedRequest>();
+  const [forSomeone, setForSomeone] = React.useState(false);
+  const [person, setPerson] = React.useState<IPerson>();
   const [addCc, setAddCc] = React.useState(false);
   const [emailed, setEmailed] = React.useState(true);
   const [showRequired, setShowRequired] = React.useState(false);
@@ -108,7 +110,7 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
 
   const send = async (): Promise<void> => {
     const { location, category, equipment, subject, description } = answers;
-    if (!site || ![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
+    if (!site || (forSomeone && !person) || ![location, category, subject, description].every(a => a.trim()) || (needsEquipment && !equipment)) {
       setShowRequired(true);
       return;
     }
@@ -116,6 +118,10 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
     setError('');
     let stored: ISavedRequest | undefined = saved;
     const request: ISupportRequest = { ...answers, site: site.key, name: userName, email: userEmail, attachments };
+    if (forSomeone && person) {
+      request.onBehalfOf = person;
+      request.cc = answers.cc.filter(address => address !== person.email.toLowerCase()).concat(userEmail);
+    }
     if (manySites) {
       store(() => localStorage, LAST_SITE_KEY, { key: site.key });
     }
@@ -144,7 +150,9 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
         <span className={styles.sentIcon}><Icon name="check" size={32} /></span>
         <h2 className={styles.title}>Request sent</h2>
         <p className={styles.intro}>{emailed ? `${team.name} has been emailed. A copy is in your Sent Items.` : `${team.name} has your request.`}
-          {saved && ` Your reference is ${team.name} #${saved.id}. Follow it in ${requestsLabel}.`}</p>
+          {saved && (person
+            ? ` The reference is ${team.name} #${saved.id}. ${person.name} can follow it in ${requestsLabel}, and you’re copied in on the emails.`
+            : ` Your reference is ${team.name} #${saved.id}. Follow it in ${requestsLabel}.`)}</p>
         {saved && !saved.attachmentsSaved && (
           <p className={styles.fieldHint}>Some attachments couldn’t be added to the tracked request, but they are all in the email.</p>
         )}
@@ -164,7 +172,17 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
         </a>
       )}
 
-      <TextField label="Your name" value={userName} readOnly />
+      {forSomeone
+        ? <div>
+            <PeopleField service={service} label="Who is it for?" limit={1} value={person ? [person.email.toLowerCase()] : []} exclude={[userEmail]} disabled={locked} autoFocus
+              errorMessage={showRequired && !person ? 'Choose a person from the list.' : undefined} onChange={(_, people) => setPerson(people[0])} />
+            <p className={styles.fieldHint}>They’ll own the request and see it in their panel. You’ll be copied in on the emails.</p>
+            <div className={styles.addCc}><button type="button" className={styles.linkButton} disabled={locked} onClick={() => { setForSomeone(false); setPerson(undefined); }}>It’s for me</button></div>
+          </div>
+        : <div>
+            <div className={styles.fieldLabel}>Request for</div>
+            <div className={styles.addCc}>{userName} (you) <button type="button" className={styles.linkButton} disabled={locked} onClick={() => setForSomeone(true)}>Raise for someone else</button></div>
+          </div>}
       {addCc
         ? <PeopleField service={service} value={answers.cc} exclude={[userEmail]} disabled={locked} autoFocus onChange={cc => update({ cc })} />
         : <div className={styles.addCc}><button type="button" className={styles.linkButton} disabled={locked} onClick={() => setAddCc(true)}>Add CC</button></div>}

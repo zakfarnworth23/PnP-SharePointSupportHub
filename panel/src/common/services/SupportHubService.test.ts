@@ -14,7 +14,7 @@ const REQUEST = {
 
 const TRACKED: ITrackedRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'In progress', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 12', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], lastChangedByMe: false
+  location: 'Room 12', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', lastChangedByMe: false
 };
 
 function setup(body: unknown, ok: boolean = true): { service: SupportHubService; get: jest.Mock; post: jest.Mock; mail: jest.Mock; api: jest.Mock } {
@@ -46,7 +46,7 @@ function hub(answers: [string, unknown][], refuse?: (message: Record<string, unk
   const context = {
     spHttpClient: {
       get: async (url: string) => { asked.push(decodeURIComponent(url)); return reply(url); },
-      post: async (url: string, _: unknown, options: { body: string }) => { posted.push({ url: decodeURIComponent(url), body: JSON.parse(options.body) }); return reply(url); }
+      post: async (url: string, _: unknown, options: { body: string }) => { posted.push({ url: decodeURIComponent(url), body: typeof options.body === 'string' ? JSON.parse(options.body) : {} }); return reply(url); }
     },
     msGraphClientFactory: { getClient: async () => ({ api: () => ({ post: async ({ message }: { message: Record<string, unknown> }) => {
       const problem: unknown = refuse?.(message);
@@ -120,6 +120,36 @@ describe('SupportHubService', () => {
     expect(JSON.parse(post.mock.calls[1][2].body)).toEqual({ Cc: 'a@contoso.com' });
     expect(readCc(' Jo@contoso.com;;jo@contoso.com; nobody ;x@y.z')).toEqual(['jo@contoso.com', 'x@y.z']);
     expect(readCc(null)).toEqual([]);
+  });
+
+  it('raises a request for someone else, who becomes its owner', async () => {
+    const nia = { name: 'Nia Thomas', email: 'nia@contoso.com', key: 'i:0#.f|membership|nia@contoso.com' };
+    const request = { ...REQUEST, onBehalfOf: nia, cc: ['alex@contoso.com'] };
+    const { service, posted, mails } = hub([
+      ['Support Hub Settings', { value: EMAILS }], ['ValidateUpdateListItem', { value: [{ HasException: false }] }], ['AttachmentFiles', {}], ['currentuser', { Id: 5 }],
+      ['IT Support Requests', { Id: 8, value: [{ Id: 8, Title: 'For Nia', OnBehalfOf: JSON.stringify(nia) }, { Id: 9, Title: 'Mine', RaisedBy: 'Sam' }] }]
+    ]);
+    await service.getSettings();
+    expect(await service.saveRequest('it', request)).toEqual({ id: 8, attachmentsSaved: true });
+    expect(posted[0].body).toMatchObject({ OnBehalfOf: JSON.stringify(nia), RaisedBy: 'Alex Morgan', Cc: 'alex@contoso.com' });
+    // Handing it over comes after the files, because Alex can't change it after that.
+    expect(posted[posted.length - 1].url).toContain('items(8)/ValidateUpdateListItem');
+    expect(posted[posted.length - 1].body.formValues).toEqual([{ FieldName: 'Author', FieldValue: JSON.stringify([{ Key: nia.key }]) }, { FieldName: 'OnBehalfOf', FieldValue: '' }]);
+    expect(await service.sendSupportRequest('it', request, 8)).toBe(true);
+    expect(mails.map(m => (m.toRecipients as { emailAddress: { address: string } }[])[0].emailAddress.address)).toEqual(['it@contoso.com', 'nia@contoso.com']);
+    expect((mails[0].body as { content: string }).content).toContain('Nia Thomas (nia@contoso.com)');
+    // It comes from Alex, who can't send as the team, with answers going to the team.
+    expect(mails[1]).toMatchObject({ subject: '[IT Support #8] No picture <b>', replyTo: [{ emailAddress: { address: 'it@contoso.com' } }] });
+    expect(mails[1].from).toBeUndefined();
+    // Until it has been handed over, it isn't shown to Alex as their own.
+    expect((await service.getMyRequests('it')).map(x => [x.subject, x.raisedBy])).toEqual([['Mine', 'Sam']]);
+  });
+
+  it('still saves a request for someone else if SharePoint won’t let the user hand it over', async () => {
+    const nia = { name: 'Nia Thomas', email: 'nia@contoso.com', key: 'k' };
+    const { service } = hub([['Support Hub Settings', { value: EMAILS }], ['ValidateUpdateListItem', { value: [{ HasException: true }] }], ['IT Support Requests', { Id: 8 }]]);
+    await service.getSettings();
+    expect(await service.saveRequest('it', { ...REQUEST, attachments: [], onBehalfOf: nia })).toEqual({ id: 8, attachmentsSaved: true });
   });
 
   it('does not send an email without an address', async () => {

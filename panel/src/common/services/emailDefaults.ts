@@ -62,7 +62,7 @@ export const EMAIL_DEFAULTS = {
     heading: 'We’ve logged a request for you',
     message: 'Hi {first name},\n\n{who} logged this for you. We’ll email you when there is news.',
     button: 'View your request',
-    footer: 'You’re getting this because {team} logged a request for you. To answer, reply to this email.'
+    footer: 'You’re getting this because someone raised a request for you. To answer, reply to this email.'
   }
 };
 

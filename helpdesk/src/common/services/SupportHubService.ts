@@ -82,7 +82,7 @@ interface ISettingRow {
 export interface IServiceContext {
   spHttpClient: SPHttpClient;
   msGraphClientFactory: MSGraphClientFactory;
-  pageContext: { web: { absoluteUrl: string }; user?: { displayName: string } };
+  pageContext: { web: { absoluteUrl: string }; user?: { displayName: string; loginName?: string } };
 }
 
 /** Returns the URL only if it is https, so a bad setting can't become a javascript: link. */
@@ -221,6 +221,16 @@ export function explainMailError(error: unknown): string {
     return 'Sending email hasn’t been approved yet. An administrator needs to approve Mail.Send, then reopen this page.';
   }
   return `Microsoft 365 said: ${message || code || 'nothing about why'}`;
+}
+
+/** Who a request is really from, when someone else put it in the list. */
+export function parsePerson(value: string | undefined): IPerson | undefined {
+  try {
+    const person: IPerson = JSON.parse(value || '');
+    return person.name && person.email && person.key ? { name: person.name, email: person.email, key: person.key } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The people copied in, from the list's Cc column. */
@@ -394,21 +404,38 @@ export class SupportHubService implements ISupportHubService {
 
   public async sendSupportRequest(team: TeamKey, request: ISupportRequest, savedId?: number): Promise<boolean> {
     // If the request isn't in a list, this email is the only record of it, so it can't be turned off.
-    return this._email('New request', { team, site: request.site }, this._address(team, request.site), {
+    const { sent } = await this._email('New request', { team, site: request.site }, this._address(team, request.site), {
       audience: 'team',
       id: savedId,
       title: request.subject,
       words: { who: request.name },
       quote: { by: request.name, at: this._now(), text: request.description },
       details: {
-        From: `${request.name} (${request.email})`,
+        ...(request.onBehalfOf
+          ? { For: `${request.onBehalfOf.name} (${request.onBehalfOf.email})`, 'Raised by': `${request.name} (${request.email})` }
+          : { From: `${request.name} (${request.email})` }),
         Location: request.location,
         Category: isAudioVisual(request.category) ? `${request.category}, ${request.equipment}` : request.category,
         Priority: request.priority,
         Attachments: request.attachments.map(a => a.name).join(', ')
       },
       link: savedId === undefined ? '' : this._requestLink({ team, site: request.site, id: savedId })
-    }, { attachments: request.attachments, cc: request.cc, always: savedId === undefined }).then(result => result.sent);
+    }, { attachments: request.attachments, cc: request.cc, always: savedId === undefined });
+    const { onBehalfOf: owner } = request;
+    if (owner && savedId !== undefined) {
+      const ref: IRequestRef = { team, site: request.site, id: savedId };
+      // The request has been sent by now, so don't ask for it to be sent again if only this fails.
+      await this._email('Logged for you', ref, owner.email, {
+        audience: 'person',
+        id: savedId,
+        title: request.subject,
+        words: { who: request.name, 'first name': owner.name.trim().split(/\s+/)[0] },
+        quote: { by: 'Your request', at: this._now(), text: request.description },
+        details: { Location: request.location, Priority: request.priority },
+        link: this._personLink(ref)
+      }, { replyToTeam: true, cc: request.cc.filter(address => address.toLowerCase() !== request.email.toLowerCase()) }).catch(() => undefined);
+    }
+    return sent;
   }
 
   public async saveRequest(team: TeamKey, request: ISupportRequest): Promise<ISavedRequest> {
@@ -421,10 +448,18 @@ export class SupportHubService implements ISupportHubService {
       ...(team === 'it' && { Equipment: request.equipment }),
       Priority: request.priority,
       Description: request.description,
-      ...(request.cc.length && { Cc: request.cc.join(';') })
+      ...(request.cc.length && { Cc: request.cc.join(';') }),
+      ...(request.onBehalfOf && { OnBehalfOf: JSON.stringify(request.onBehalfOf), RaisedBy: request.name })
     });
 
-    return { id, attachmentsSaved: await this._uploadAttachments({ team, site, id }, request.attachments) };
+    const ref: IRequestRef = { team, site, id };
+    const attachmentsSaved: boolean = await this._uploadAttachments(ref, request.attachments);
+    if (request.onBehalfOf) {
+      // Last, because the user can't change it once it belongs to someone else. SharePoint may not let them do this. Then the
+      // Helpdesk does it, as soon as the team opens its queue.
+      await this._linkToPerson(ref, request.onBehalfOf).catch(() => undefined);
+    }
+    return { id, attachmentsSaved };
   }
 
   public async getMyRequests(team: TeamKey): Promise<ITrackedRequest[]> {
@@ -442,9 +477,14 @@ export class SupportHubService implements ISupportHubService {
       `&$filter=AuthorId eq ${me}&$orderby=Id desc&$top=500`
     );
     // The installers add these columns, so they might not be there yet.
-    const data = await load(',NewForUser,Cc').catch(() => load(',NewForUser')).catch(() => load(''));
+    const data = await load(',NewForUser,Cc,OnBehalfOf,RaisedBy').catch(() => load(',NewForUser')).catch(() => load(''));
     const text = (value: string | number | null): string => value ? String(value) : '';
-    return data.value.map(item => ({
+    // One that this user raised for someone else is only theirs until the Helpdesk has handed it over.
+    const isMine = (item: Record<string, string | number | null>): boolean => {
+      const owner: IPerson | undefined = parsePerson(text(item.OnBehalfOf));
+      return !owner || owner.key.toLowerCase() === (this._context.pageContext.user?.loginName || '').toLowerCase();
+    };
+    return data.value.filter(isMine).map(item => ({
       team,
       site,
       id: Number(item.Id),
@@ -457,6 +497,7 @@ export class SupportHubService implements ISupportHubService {
       equipment: text(item.Equipment),
       description: text(item.Description),
       cc: readCc(item.Cc),
+      raisedBy: text(item.RaisedBy),
       lastChangedByMe: item.EditorId === me,
       newForUser: item.NewForUser === 'Yes'
     }));
@@ -649,6 +690,23 @@ export class SupportHubService implements ISupportHubService {
     return correctVersionDates(data.value.sort((a, b) => b.VersionId - a.VersionId), item);
   }
 
+  /** Makes the person the creator of the request, so that they can see it and reply to it in the panel. */
+  protected async _linkToPerson(ref: IRequestRef, person: IPerson): Promise<void> {
+    const response: SPHttpClientResponse = await this._context.spHttpClient.post(
+      `${this._itemUrl(ref)}/ValidateUpdateListItem`,
+      SPHttpClient.configurations.v1,
+      { body: JSON.stringify({
+        // Together, because someone who isn't staff can't change it any more once it has a new owner.
+        formValues: [{ FieldName: 'Author', FieldValue: JSON.stringify([{ Key: person.key }]) }, { FieldName: 'OnBehalfOf', FieldValue: '' }],
+        bNewDocumentUpdate: true
+      }) }
+    );
+    const result = await this._read<{ value: { HasException: boolean }[] }>(response);
+    if (result.value.some(field => field.HasException)) {
+      throw new Error('SharePoint did not accept the person.');
+    }
+  }
+
   protected async _merge(url: string, fields: Record<string, unknown>): Promise<void> {
     this._check(await this._context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
       headers: { 'X-HTTP-Method': 'MERGE', 'IF-MATCH': '*' },
@@ -662,7 +720,9 @@ export class SupportHubService implements ISupportHubService {
    */
   protected async _email(
     key: EmailKey, where: { team: TeamKey; site: string }, to: string, content: Omit<IEmailContent, 'tag'>,
-    { attachments = [], cc = [], asTeam = false, always = false }: { attachments?: IAttachment[]; cc?: string[]; asTeam?: boolean; always?: boolean } = {}
+    { attachments = [], cc = [], asTeam = false, replyToTeam = asTeam, always = false }: {
+      attachments?: IAttachment[]; cc?: string[]; asTeam?: boolean; replyToTeam?: boolean; always?: boolean;
+    } = {}
   ): Promise<{ sent: boolean; note?: string }> {
     const rows: IEmailRow[] = await this._getEmailRows();
     if (!always && !isTurnedOn(key, rows)) {
@@ -697,9 +757,9 @@ export class SupportHubService implements ISupportHubService {
         contentId: LOGO_ID, isInline: true
       }] : [])
     };
-    const teamAddress: string = asTeam ? this._address(where.team, site.key) : '';
+    const teamAddress: string = replyToTeam ? this._address(where.team, site.key) : '';
     let note: string | undefined;
-    if (teamAddress && site.sendFromTeam) {
+    if (asTeam && teamAddress && site.sendFromTeam) {
       try {
         await this._post({ ...message, from: { emailAddress: { address: teamAddress } } });
         return { sent: true };

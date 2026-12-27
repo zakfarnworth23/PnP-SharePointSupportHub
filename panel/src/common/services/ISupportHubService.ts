@@ -116,6 +116,8 @@ export interface ISupportRequest {
   attachments: IAttachment[];
   /** Email addresses of people to copy in. */
   cc: string[];
+  /** If it's for someone else. They become its owner, and whoever raised it should be in cc. */
+  onBehalfOf?: IPerson;
 }
 
 export interface IPerson {
@@ -144,6 +146,8 @@ export interface ITrackedRequest extends IRequestRef {
   description: string;
   /** Email addresses of people who are copied in. They get the emails, but can't open the request. */
   cc: string[];
+  /** The name of whoever raised it, if that was for someone else. */
+  raisedBy: string;
   /** True if the user made the most recent change themselves. */
   lastChangedByMe: boolean;
   /** Set by the Helpdesk when it replies or changes the status, until the person opens the request. */

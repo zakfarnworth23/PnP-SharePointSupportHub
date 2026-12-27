@@ -297,6 +297,7 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
           <dt>From</dt><dd>{request.reporter.name}<br /><a href={`mailto:${request.reporter.email}`}>{request.reporter.email}</a></dd>
           {place && <><dt>Site</dt><dd>{place}</dd></>}
           <dt>Location</dt><dd>{request.location}</dd>
+          {request.raisedBy && <><dt>Raised by</dt><dd>{request.raisedBy}</dd></>}
           <dt>CC</dt>
           <dd>
             {request.cc.map(address => <div key={address} title={address}>{nameOf(address)}</div>)}

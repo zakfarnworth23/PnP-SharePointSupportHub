@@ -126,13 +126,17 @@ function Connect-Site([string] $Url) {
   }
 }
 
-# Adds the columns for people who are copied in, and for matching emails to requests. Both installers call this, for every site.
+# Adds the columns for the other people involved in a request, and for matching emails to it. Both installers call this, for every site.
 function Add-EmailColumns([string] $ListId) {
   $columns = @(Get-PnPField -List $ListId | ForEach-Object InternalName)
   if ($columns -notcontains 'Cc') {
     Add-PnPFieldFromXml -List $ListId -FieldXml '<Field Type="Note" Name="Cc" StaticName="Cc" DisplayName="Copied in" NumLines="3" RichText="FALSE" />' | Out-Null
   }
   if ($columns -notcontains 'ConversationId') { Add-PnPField -List $ListId -DisplayName 'ConversationId' -InternalName 'ConversationId' -Type Text | Out-Null }
+  # Who a request is for, until it has been handed over to them, and who raised it for them.
+  foreach ($name in 'OnBehalfOf', 'RaisedBy') {
+    if ($columns -notcontains $name) { Add-PnPField -List $ListId -DisplayName $name -InternalName $name -Type Text | Out-Null }
+  }
   Set-PnPField -List $ListId -Identity 'ConversationId' -Values @{ Indexed = $true } | Out-Null
 }
 
