@@ -1,5 +1,6 @@
 jest.mock('@microsoft/sp-http', () => ({ SPHttpClient: { configurations: { v1: {} } } }), { virtual: true });
 
+import { explainLoadError } from './ISupportHubService';
 import { explainMailError } from './SupportHubService';
 import { buildReport, buildThread, HelpdeskService, type IDeskRequest } from './HelpdeskService';
 import { cleanEmail, parsePerson, readEntry, type IServiceContext } from './SupportHubService';
@@ -162,16 +163,33 @@ describe('HelpdeskService', () => {
     ]);
     await service.getSettings();
     expect(await service.getMyTeams()).toEqual(['it']);
-    expect((await service.getQueue('it', false)).map(x => [x.site, x.id, x.subject])).toEqual([['', 1, 'River'], ['hillside', 1, 'Hill']]);
+    expect((await service.getQueue('it', false)).requests.map(x => [x.site, x.id, x.subject])).toEqual([['', 1, 'River'], ['hillside', 1, 'Hill']]);
     expect((await service.getStaff('it', 'hillside')).map(x => x.name)).toEqual(['Priya Shah', 'Tom Baker']);
     await service.markRead({ ...REQUEST, site: 'hillside', id: 1 });
     expect(sent[0].url).toContain('/Lists/SupportHubRequests-hillside\')/items(1)');
   });
 
+  it('keeps going when SharePoint can’t be reached, and says why', async () => {
+    const manage = { EffectiveBasePermissions: { Low: '4294705151' } };
+    const item = { value: [{ Id: 1, Title: 'x', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-01T00:00:00Z' }] };
+    const answers: [string, unknown][] = [['EffectiveBasePermissions', manage], ['items?', item]];
+    const { service } = setup(answers);
+    expect((await service.getQueue('it', false)).requests).toHaveLength(1);
+    // The check of what they can manage fails later on. That must not look like having no access, and so no requests.
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60000);
+    answers.splice(0, 1);
+    expect(await service.getQueue('it', false)).toMatchObject({ requests: [{ id: 1 }], failedSites: [] });
+    now.mockRestore();
+    answers.splice(0, 1);
+    expect(await service.getQueue('it', false)).toEqual({ requests: [], failedSites: [''], problem: 'SharePoint returned 404 ' });
+    expect(explainLoadError(new TypeError('Failed to fetch'))).toContain('dropped');
+    expect(explainLoadError(new Error('SharePoint returned 401 Unauthorized'))).toContain('sign-in');
+  });
+
   it('links a passed-on request to the person when the team opens its queue', async () => {
     const { service, sent } = setup([['EffectiveBasePermissions', { EffectiveBasePermissions: { Low: '4294705151' } }], ['ValidateUpdateListItem', { value: [{ HasException: false }] }], ['items(7)', {}],
       ['items?', { value: [{ Id: 7, Title: 'x', Created: '2026-01-01T00:00:00Z', Modified: '2026-01-01T00:00:00Z', OnBehalfOf: JSON.stringify(SAM), Author: { Title: 'Priya' } }] }]]);
-    expect((await service.getQueue('siteTeam', false))[0].reporter).toEqual(SAM);
+    expect((await service.getQueue('siteTeam', false)).requests[0].reporter).toEqual(SAM);
     expect(JSON.stringify(sent[0].body)).toContain('membership|sam@contoso.com');
     expect(sent).toHaveLength(1);
     expect(JSON.stringify(sent[0].body)).toContain('{"FieldName":"OnBehalfOf","FieldValue":""}');

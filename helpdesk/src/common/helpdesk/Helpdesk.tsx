@@ -10,7 +10,7 @@ import { Icon } from '../components/Icons';
 import { useHub } from '../components/useHub';
 import { usePolling } from '../components/usePolling';
 import { CHANNEL } from '../channel';
-import { RESOLVED, siteName, WAITING, type IFormChoices, type ISite, type TeamKey } from '../services/ISupportHubService';
+import { explainLoadError, RESOLVED, siteName, WAITING, type IFormChoices, type ISite, type TeamKey } from '../services/ISupportHubService';
 import type { IDeskRequest, IHelpdeskService, IStaffMember } from '../services/HelpdeskService';
 import { LogRequest } from './LogRequest';
 import { Reports } from './Reports';
@@ -80,7 +80,8 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   const [allData, setAllData] = React.useState<Record<string, ITeamData>>({});
   const [queue, setQueue] = React.useState<IDeskRequest[]>();
   const [resolved, setResolved] = React.useState<IDeskRequest[]>();
-  const [failed, setFailed] = React.useState(false);
+  /** Why something couldn't be loaded, or empty. */
+  const [failed, setFailed] = React.useState('');
   const [view, setView] = React.useState<View>('All open');
   const [page, setPage] = React.useState<'queue' | 'reports' | 'log'>('queue');
   const [openId, setOpenId] = React.useState<string | undefined>(link.request);
@@ -123,19 +124,26 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
 
   const load = React.useCallback(async (): Promise<void> => {
     try {
-      const open: IDeskRequest[] = await service.getQueue(team, false);
-      if (current.current === team) { setQueue(open); setFailed(false); }
-    } catch {
-      if (current.current === team) { setFailed(true); }
+      const { requests, failedSites, problem } = await service.getQueue(team, false);
+      if (current.current === team) {
+        // What was already on the screen stays for a site that couldn't be loaded this time.
+        setQueue(previous => requests.concat((previous || []).filter(r => failedSites.indexOf(r.site) !== -1)));
+        setFailed(problem || '');
+      }
+    } catch (error) {
+      if (current.current === team) { setFailed(explainLoadError(error)); }
     }
   }, [service, team]);
 
   const loadResolved = React.useCallback(async (): Promise<void> => {
     try {
-      const done: IDeskRequest[] = await service.getQueue(team, true);
-      if (current.current === team) { setResolved(done); }
-    } catch {
-      if (current.current === team) { setFailed(true); }
+      const { requests, failedSites, problem } = await service.getQueue(team, true);
+      if (current.current === team) {
+        setResolved(previous => requests.concat((previous || []).filter(r => failedSites.indexOf(r.site) !== -1)));
+        if (problem) { setFailed(problem); }
+      }
+    } catch (error) {
+      if (current.current === team) { setFailed(explainLoadError(error)); }
     }
   }, [service, team]);
 
@@ -151,7 +159,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
     load().catch(() => undefined);
     service.getDeskSites(team).then(mine => {
       if (current.current === team) { setSites(mine); }
-    }, () => setFailed(true));
+    }, error => setFailed(explainLoadError(error)));
   }, [service, team, allowed, load]);
 
   const open: IDeskRequest | undefined = openId === undefined ? undefined
@@ -167,7 +175,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
       if (current.current === team) {
         setAllData(previous => ({ ...previous, [needed]: { choices, staff, statuses: statuses.length ? statuses : ['New', 'In progress', WAITING, RESOLVED] } }));
       }
-    }, () => setFailed(true));
+    }, error => setFailed(explainLoadError(error)));
   }, [service, team, allowed, needed, data]);
 
   const wantsResolved: boolean = allowed && !resolved && (view === RESOLVED
@@ -175,7 +183,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   React.useEffect(() => { if (wantsResolved) { loadResolved().catch(() => undefined); } }, [wantsResolved, loadResolved]);
 
   const refresh = async (): Promise<void> => {
-    await Promise.all([load(), resolved ? loadResolved() : undefined]);
+    await Promise.all([load(), resolved || wantsResolved ? loadResolved() : undefined]);
   };
   usePolling(refresh, openId === undefined ? LIST_REFRESH_MS : REQUEST_REFRESH_MS, allowed);
   const go = (next: Partial<{ view: View; page: 'queue' | 'reports' | 'log' }>): void => {
@@ -228,7 +236,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
         </div>
       </div>
       {!shown && !failed && <Spinner label="Loading…" />}
-      {shown?.length === 0 && <p className={styles.empty}>{source!.length ? 'Nothing matches.' : view === RESOLVED ? 'Nothing has been resolved yet.' : 'No open requests.'}</p>}
+      {shown?.length === 0 && <p className={styles.empty}>{failed ? 'Nothing to show.' : source!.length ? 'Nothing matches.' : view === RESOLVED ? 'Nothing has been resolved yet.' : 'No open requests.'}</p>}
       {!!shown?.length && (
         <table className={styles.queue}>
           <thead>
@@ -349,7 +357,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
             {renderNav()}
             <div className={styles.deskContent}>
               {message && <MessageBar messageBarType={MessageBarType.success} onDismiss={() => setMessage('')}>{message}</MessageBar>}
-              {failed && <MessageBar messageBarType={MessageBarType.error}>Some requests couldn’t be loaded. Refresh the page to try again.</MessageBar>}
+              {failed && <MessageBar messageBarType={MessageBarType.error}>Some requests couldn’t be loaded. It keeps trying by itself. {failed}</MessageBar>}
               {renderMain()}
             </div>
           </div>

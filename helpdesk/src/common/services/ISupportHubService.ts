@@ -182,6 +182,15 @@ export function siteName(settings: { sites: ISite[] }, key: string): string {
   return settings.sites.length > 1 ? settings.sites.filter(site => site.key === key)[0]?.name || '' : '';
 }
 
+/** Why something couldn't be loaded, in words that help. */
+export function explainLoadError(error: unknown): string {
+  const message: string = (error as Error)?.message || String(error);
+  if (/returned 401\b/.test(message)) {
+    return 'Your sign-in has run out. Refresh the page to sign in again.';
+  }
+  return /failed to fetch|networkerror|load failed/i.test(message) ? 'The connection to SharePoint dropped.' : message;
+}
+
 export function isAudioVisual(category: string): boolean {
   return category.trim().toLowerCase() === AUDIO_VISUAL.toLowerCase();
 }

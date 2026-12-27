@@ -654,14 +654,18 @@ export class SupportHubService implements ISupportHubService {
     }
     const low: Promise<number> = this._get<{ EffectiveBasePermissions: { Low: string } }>(`${url}?$select=EffectiveBasePermissions`)
       .then(list => Number(list.EffectiveBasePermissions.Low), (error: Error) => {
-        // SharePoint being busy isn't the same as having no access.
-        if (/ (429|50[234]) /.test(error.message)) {
-          throw error;
+        // Only these two mean no access. A dropped connection, or a sign-in that has run out, doesn't.
+        if (!known && /returned (403|404)\b/.test(error.message)) {
+          return 0;
         }
-        return 0;
+        if (known) {
+          // Carry on with the last answer. SharePoint still checks every list and request itself.
+          return known.low;
+        }
+        throw error;
       });
     this._access[url] = { at: Date.now(), low };
-    low.catch(() => { delete this._access[url]; });
+    low.catch(() => { if (this._access[url]?.low === low) { delete this._access[url]; } });
     return low;
   }
 
@@ -868,7 +872,13 @@ export class SupportHubService implements ISupportHubService {
   }
 
   protected async _read<T>(response: SPHttpClientResponse): Promise<T> {
-    this._check(response);
+    if (!response.ok) {
+      // SharePoint usually says what was wrong, such as which column is missing.
+      const details = await response.json().catch(() => undefined);
+      const error = details?.['odata.error'] || details?.error;
+      const message: string = error?.message?.value || (typeof error?.message === 'string' ? error.message : '');
+      throw new Error(`SharePoint returned ${response.status} ${response.statusText}${message && `: ${message}`}`);
+    }
     return response.json();
   }
 }

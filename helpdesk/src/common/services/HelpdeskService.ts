@@ -1,7 +1,7 @@
 import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import type { IAttachment } from './attachments';
 import {
-  isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
+  explainLoadError, isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
   type TeamKey
 } from './ISupportHubService';
 import { byReporter, parsePerson, readCc, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
@@ -20,6 +20,14 @@ export interface IDeskRequest extends ITrackedRequest {
   assignedTo?: { id: number; name: string };
   /** The person has replied and nobody has dealt with it yet. */
   newReply: boolean;
+}
+
+export interface IDeskQueue {
+  requests: IDeskRequest[];
+  /** The keys of the sites that couldn't be loaded. */
+  failedSites: string[];
+  /** Why, if there are any. */
+  problem?: string;
 }
 
 export interface IThreadEntry {
@@ -69,8 +77,8 @@ export interface IHelpdeskService extends ISupportHubService {
   getMyTeams(): Promise<TeamKey[]>;
   /** The sites whose requests to a team this user may manage. */
   getDeskSites(team: TeamKey): Promise<ISite[]>;
-  /** From all of the user's sites together. */
-  getQueue(team: TeamKey, resolved: boolean): Promise<IDeskRequest[]>;
+  /** From all of the user's sites together. If some of them can't be loaded, the rest still are. */
+  getQueue(team: TeamKey, resolved: boolean): Promise<IDeskQueue>;
   getThread(request: IDeskRequest): Promise<{ entries: IThreadEntry[]; files: IFileLink[] }>;
   getStaff(team: TeamKey, site: string): Promise<IStaffMember[]>;
   getStatuses(team: TeamKey, site: string): Promise<string[]>;
@@ -189,16 +197,25 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     return this._sites.filter((_, index) => (levels[index] & CAN_MANAGE) === CAN_MANAGE);
   }
 
-  public async getQueue(team: TeamKey, resolved: boolean): Promise<IDeskRequest[]> {
+  public async getQueue(team: TeamKey, resolved: boolean): Promise<IDeskQueue> {
     const sites: ISite[] = await this.getDeskSites(team);
-    const queues: IDeskRequest[][] = await Promise.all(sites.map(site => this._getQueueAt(team, site.key, resolved)));
-    return queues.reduce((all, queue) => all.concat(queue), []);
+    const problems: string[] = [];
+    const failedSites: string[] = [];
+    const queues: IDeskRequest[][] = await Promise.all(sites.map(site => this._getQueueAt(team, site.key, resolved)
+      // Lists that the installer hasn't updated yet don't have the newest columns.
+      .catch(error => /returned 400\b/.test((error as Error).message) ? this._getQueueAt(team, site.key, resolved, true) : Promise.reject(error))
+      .catch(error => {
+        failedSites.push(site.key);
+        problems.push(`${sites.length > 1 ? `${site.name}: ` : ''}${explainLoadError(error)}`);
+        return [];
+      })));
+    return { requests: queues.reduce((all, queue) => all.concat(queue), []), failedSites, problem: problems.join(' ') || undefined };
   }
 
-  private async _getQueueAt(team: TeamKey, site: string, resolved: boolean): Promise<IDeskRequest[]> {
+  private async _getQueueAt(team: TeamKey, site: string, resolved: boolean, older: boolean = false): Promise<IDeskRequest[]> {
     const equipment: string = team === 'it' ? ',Equipment' : '';
     const data = await this._get<{ value: IDeskItem[] }>(
-      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf,Cc,RaisedBy` +
+      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf${older ? '' : ',Cc,RaisedBy'}` +
       `${equipment},Author/Title,Author/EMail,Author/Name,AssignedTo/Id,AssignedTo/Title&$expand=Author,AssignedTo` +
       (resolved ? `&$filter=Status eq '${RESOLVED}'&$orderby=Id desc&$top=300` : `&$filter=Status ne '${RESOLVED}'&$orderby=Id desc&$top=1000`)
     );
