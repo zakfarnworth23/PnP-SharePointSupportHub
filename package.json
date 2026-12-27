@@ -6,7 +6,7 @@
     "node": "22.x"
   },
   "scripts": {
-    "install:apps": "npm ci --prefix panel --no-audit --no-fund && npm ci --prefix helpdesk --no-audit --no-fund",
+    "install:apps": "npm ci --prefix panel --no-audit --no-fund && npm ci --prefix helpdesk --no-audit --no-fund && npm ci --prefix knowledge --no-audit --no-fund",
     "check": "node release/check.mjs && node --test release/middleware.test.mjs",
     "release": "npm run check && node release/build.mjs"
   },

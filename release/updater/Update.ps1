@@ -1,6 +1,7 @@
-# Signs in to a Microsoft 365 tenant, looks at what is installed there, and sets up or updates Support Hub to match.
+# Signs in to a Microsoft 365 tenant, looks at what is installed there, and sets up or updates it to match.
+# With -Product knowledge it does the Knowledge Base, and only updates the Support Hub if that is already there.
 # Started by install.ps1, which asks for the releases password. Common.ps1 is the installers' own copy.
-param([string] $BaseUrl = '__BASE_URL__')
+param([string] $BaseUrl = '__BASE_URL__', [ValidateSet('hub', 'knowledge')] [string] $Product = 'hub')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $channel = '__CHANNEL__'
@@ -101,7 +102,7 @@ function Get-Tenant {
 
 # Reads what is installed from the tenant itself. Without an app registration, the installer has never run there.
 function Get-InstalledVersions($Tenant, $Apps) {
-  $installed = @{ IsSetUp = $false }
+  $installed = @{ IsSetUp = $false; HasKnowledge = $false }
   if (-not $Tenant.ClientId) { return $installed }
   Install-PnP
   $script:clientId = $Tenant.ClientId
@@ -110,13 +111,15 @@ function Get-InstalledVersions($Tenant, $Apps) {
   $catalog = Get-PnPTenantAppCatalogUrl
   $installed.CanEmail = Test-MailApproved
   $hub = Get-PnPTenantSite -Filter "Url -like '$hubUrl'" | Where-Object { $_.Url.TrimEnd('/') -eq $hubUrl }
+  $portalUrl = "https://$($Tenant.Name).sharepoint.com/sites/KnowledgeBase"
+  $portal = Get-PnPTenantSite -Filter "Url -like '$portalUrl'" | Where-Object { $_.Url.TrimEnd('/') -eq $portalUrl }
   if ($catalog) {
     Connect-Site $catalog
     # Get-PnPApp gives each app the ID of its file in the App Catalog, not the app's own, so find the files first.
     $files = @()
     try { $files = @(Get-PnPListItem -List "$((Find-List 'AppCatalog').Id)") } catch { Write-Verbose 'The names below still work.' }
     $found = @(Get-PnPApp -Scope Tenant)
-    foreach ($key in 'panel', 'helpdesk') {
+    foreach ($key in 'panel', 'helpdesk', 'knowledge') {
       $wanted = $Apps.$key
       $ids = @($files | Where-Object { "$($_['FileLeafRef'])" -eq $wanted.package -or "$($_['AppProductID'])".Trim('{}') -eq $wanted.id } | ForEach-Object { "$($_['UniqueId'])" })
       $app = $found | Where-Object { $ids -contains "$($_.Id)" -or $_.Title -eq $wanted.title } | Select-Object -First 1
@@ -128,6 +131,13 @@ function Get-InstalledVersions($Tenant, $Apps) {
     $installed.Started = [bool] (Find-List 'Lists/SupportHubSettings')
     $installed.IsSetUp = $installed.Started -and [bool] $installed['panel']
     $installed.NewSites = @(Get-Sites | Where-Object { -not $_.SetUpAs -and $_.Name } | ForEach-Object { $_.Name })
+  }
+  if ($portal) {
+    Connect-Site $portalUrl
+    $areas = Find-List 'Lists/KnowledgeAreas'
+    $rows = if ($areas) { @(Get-PnPListItem -List "$($areas.Id)" | Where-Object { $_['Title'] }) }
+    $installed.HasKnowledge = [bool] $installed['knowledge'] -and [bool] ($rows | Where-Object { $_['SetUpAs'] })
+    $installed.NewAreas = @($rows | Where-Object { -not $_['SetUpAs'] } | ForEach-Object { "$($_['Title'])" })
   }
   return $installed
 }
@@ -146,7 +156,7 @@ function Get-App($App) {
 }
 
 try {
-  Write-Host "`nSUPPORT HUB INSTALLER" -ForegroundColor Cyan
+  Write-Host "`n$(if ($Product -eq 'hub') { 'SUPPORT HUB' } else { 'KNOWLEDGE BASE' }) INSTALLER" -ForegroundColor Cyan
   if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
   if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
   Assert-PowerShell
@@ -160,36 +170,55 @@ try {
 
   Write-Step 'Checking what is installed there'
   $installed = Get-InstalledVersions $tenant $latest.apps
-  if ($installed.Started -and -not $installed.IsSetUp) { Write-Host '  An earlier set-up here was not finished, so this finishes it. Everything already there is kept.' }
-  elseif (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
+  if ($Product -eq 'hub') {
+    if ($installed.Started -and -not $installed.IsSetUp) { Write-Host '  An earlier set-up here was not finished, so this finishes it. Everything already there is kept.' }
+    elseif (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
+  }
+  else {
+    if (-not $installed.HasKnowledge) { Write-Host '  The Knowledge Base is not set up here yet, so this sets it up.' }
+    if ($installed.IsSetUp) { Write-Host '  Support Hub is here, so the Knowledge Base connects to it.' }
+  }
 
-  $new = @()
-  foreach ($key in 'panel', 'helpdesk') {
+  # The Knowledge Base is only added when it's asked for, and so is the Support Hub. What's there already is kept up to date.
+  $ready = @{ panel = $installed.IsSetUp; helpdesk = $installed.IsSetUp; knowledge = $installed.HasKnowledge }
+  $keys = 'panel', 'helpdesk', 'knowledge' | Where-Object { $latest.apps.$_.product -eq $Product -or $ready[$_] }
+  $wanted = [ordered]@{}
+  foreach ($key in $keys) {
     $app = $latest.apps.$key
     $has = $installed[$key]
     $hasText = if ($has) { $has.ToString(3) }
-    if ($installed.IsSetUp -and $has -and $has -ge [version] "$($app.version).0") {
+    if ($ready[$key] -and $has -and $has -ge [version] "$($app.version).0") {
       Write-Host "`n$($app.name) $hasText`: $(if ($hasText -eq $app.version) { 'up to date' } else { "newer than this release ($($app.version)), so it is left alone" })"
       continue
     }
-    Write-Host "`n$($app.name) $($app.version) ($(if ($installed.IsSetUp -and $has) { "you have $hasText" } else { 'new' }))" -ForegroundColor Cyan
+    Write-Host "`n$($app.name) $($app.version) ($(if ($ready[$key] -and $has) { "you have $hasText" } else { 'new' }))" -ForegroundColor Cyan
     $app.notes | ForEach-Object { Write-Host "  - $_" }
-    $new += @{ Key = $key; App = $app }
+    $wanted[$key] = $true
   }
-  if ($installed.IsSetUp -and $installed.CanEmail -eq $false) {
+  if (($installed.IsSetUp -or $installed.HasKnowledge) -and $installed.CanEmail -eq $false) {
     Write-Host "`nEmail has not been approved yet (Mail.Send), so no emails are being sent. Installing will put that right." -ForegroundColor Yellow
-    # The Helpdesk's installer does it.
-    if (@($new | ForEach-Object Key) -notcontains 'helpdesk') { $new += @{ Key = 'helpdesk'; App = $latest.apps.helpdesk } }
+    # Its installer does it.
+    $wanted[$(if ($installed.IsSetUp) { 'helpdesk' } else { 'knowledge' })] = $true
   }
   if ($installed.IsSetUp -and $installed.NewSites) {
     Write-Host "`nNew sites to set up: $($installed.NewSites -join ', ')" -ForegroundColor Cyan
-    $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
+    $wanted.panel = $wanted.helpdesk = $true
   }
-  if (-not $new) {
-    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Run it again anyway, for example to add a site?")) { return }
-    $new = 'panel', 'helpdesk' | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } }
+  if ($installed.HasKnowledge -and $installed.NewAreas) {
+    Write-Host "`nNew Knowledge Base areas to set up: $($installed.NewAreas -join ', ')" -ForegroundColor Cyan
+    $wanted.knowledge = $true
+  }
+  if ($installed.HasKnowledge -and $Product -eq 'hub' -and -not $installed.IsSetUp) {
+    Write-Host "`nThe Knowledge Base is here, so it will be connected to the Support Hub." -ForegroundColor Cyan
+    $wanted.knowledge = $true
+  }
+  if (-not $wanted.Count) {
+    $example = if ($Product -eq 'hub') { 'a site' } else { 'an area' }
+    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Run it again anyway, for example to add $example`?")) { return }
+    $latest.apps.PSObject.Properties | Where-Object { $_.Value.product -eq $Product } | ForEach-Object { $wanted[$_.Name] = $true }
   }
   elseif (-not (Confirm-Yes "`nInstall on $($tenant.Name).sharepoint.com now?")) { Write-Host 'Nothing was changed.'; return }
+  $new = @('panel', 'helpdesk', 'knowledge' | Where-Object { $wanted[$_] } | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } })
 
   # Each tenant has its own folder, because the flows in it are filled in for that tenant's sites.
   $documents = [Environment]::GetFolderPath('MyDocuments')
@@ -207,6 +236,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "$($item.App.name) wasn't finished. Run this again once the message above is sorted out." }
   }
   Write-Host "`nALL DONE on $($tenant.Name).sharepoint.com" -ForegroundColor Green
+  if ($Product -eq 'hub' -and -not $installed.HasKnowledge) { Write-Host "`nThere is also a Knowledge Base for help articles, if you want one: irm $BaseUrl/knowledge-base.ps1 | iex" }
   $flows = @(Get-ChildItem -Path (Join-Path $downloads '*/Flows/*.zip') -ErrorAction SilentlyContinue)
   if ($flows) {
     Write-Host "`nPower Automate flows, filled in for your sites:" -ForegroundColor Cyan

@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 site/
 .vercel/
 .DS_Store
@@ -18,6 +18,14 @@ helpdesk/release/
 helpdesk/.heft/
 helpdesk/jest-output/
 helpdesk/sharepoint/solution/
+knowledge/lib/
+knowledge/lib-*/
+knowledge/temp/
+knowledge/dist/
+knowledge/release/
+knowledge/.heft/
+knowledge/jest-output/
+knowledge/sharepoint/solution/
 # Made on the PC that runs an installer. They hold your own addresses.
 answers.json
 setup-log.txt

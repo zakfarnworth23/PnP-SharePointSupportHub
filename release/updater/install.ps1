@@ -1,4 +1,4 @@
-# Installs or updates Support Hub. Run it in PowerShell 7 with: irm __BASE_URL__/install.ps1 | iex
+# Installs or updates the __PRODUCT_NAME__. Run it in PowerShell 7 with: irm __BASE_URL__/__SCRIPT__ | iex
 # It asks for the releases password, then fetches Update.ps1 and runs it in PowerShell 7.
 # On a PC without PowerShell 7, the one in Windows (5.1) can run this too, so keep this file to what 5.1 supports.
 & {
@@ -17,7 +17,7 @@ __DOWNLOAD__
   }
 
   try {
-    Write-Host "`nSUPPORT HUB" -ForegroundColor Cyan
+    Write-Host "`n$('__PRODUCT_NAME__'.ToUpper())" -ForegroundColor Cyan
     $pwsh = Find-PowerShell7
     if (-not $pwsh) {
       Write-Host 'Installing PowerShell 7 from Microsoft...'
@@ -50,7 +50,7 @@ __DOWNLOAD__
 
     # Handed over this way so that it isn't on a command line, where other programs could see it.
     $env:SUPPORT_HUB_AUTHORIZATION = $authorization
-    & $pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $folder 'Update.ps1')
+    & $pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $folder 'Update.ps1') -Product '__PRODUCT__'
   }
   catch {
     Write-Host "`nSTOPPED: $(Get-Reason $_)" -ForegroundColor Red

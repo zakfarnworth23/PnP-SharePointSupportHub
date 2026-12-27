@@ -1,0 +1,31 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "3f8a06d4-6c92-4e17-a5b8-d07e419c2b63",
+  "alias": "ArticleFooterWebPart",
+  "componentType": "WebPart",
+  "version": "*",
+  "manifestVersion": 2,
+  "requiresCustomScript": false,
+  "supportedHosts": [
+    "SharePointWebPart"
+  ],
+  "supportsFullBleed": false,
+  "preconfiguredEntries": [
+    {
+      "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
+      "group": {
+        "default": "Advanced"
+      },
+      "title": {
+        "default": "Article footer"
+      },
+      "description": {
+        "default": "Asks if the article helped, and shows related articles. Goes at the bottom of every article"
+      },
+      "officeFabricIconFontName": "Feedback",
+      "properties": {
+        "siteUrl": "/sites/KnowledgeBase"
+      }
+    }
+  ]
+}

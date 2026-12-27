@@ -1,10 +1,10 @@
 // The wording and layout of the emails live in panel/installer/Files/emails.json, which fills the SharePoint list.
-// This copies them into both apps, for when a row in the list has been deleted. Run it after changing that file.
+// This copies them into each app, for when a row in the list has been deleted. Run it after changing that file.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
-export const COPIES = ['panel', 'helpdesk'].map(app => `${app}/src/common/services/emailDefaults.ts`);
+export const COPIES = ['panel', 'helpdesk', 'knowledge'].map(app => `${app}/src/common/services/emailDefaults.ts`);
 
 export function makeDefaults() {
   const { emails, layout } = JSON.parse(readFileSync(new URL('panel/installer/Files/emails.json', root), 'utf8'));

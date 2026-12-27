@@ -1,0 +1,45 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "support-hub-knowledge",
+    "id": "6b0f3a72-84d5-4c1e-9f27-3e5d8a71c0b4",
+    "version": "1.0.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "developer": {
+      "name": "Support Hub",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Support Hub Knowledge Base"
+      },
+      "longDescription": {
+        "default": "Help articles, with search, templates and approvals."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "Support Hub Knowledge Base",
+        "description": "The Knowledge Base web parts.",
+        "id": "a94d1e06-57c3-4b82-8e19-c2f06b7d5a38",
+        "version": "1.0.0.0"
+      }
+    ],
+    "webApiPermissionRequests": [
+      {
+        "resource": "Microsoft Graph",
+        "scope": "Mail.Send"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/support-hub-knowledge.sppkg"
+  }
+}

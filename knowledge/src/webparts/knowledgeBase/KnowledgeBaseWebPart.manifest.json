@@ -1,0 +1,32 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "c7d52e90-1f3b-4a68-b0e4-9a2c61f7d385",
+  "alias": "KnowledgeBaseWebPart",
+  "componentType": "WebPart",
+  "version": "*",
+  "manifestVersion": 2,
+  "requiresCustomScript": false,
+  "supportedHosts": [
+    "SharePointFullPage",
+    "SharePointWebPart"
+  ],
+  "supportsFullBleed": true,
+  "preconfiguredEntries": [
+    {
+      "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
+      "group": {
+        "default": "Advanced"
+      },
+      "title": {
+        "default": "Knowledge Base"
+      },
+      "description": {
+        "default": "Search and browse help articles"
+      },
+      "officeFabricIconFontName": "ReadingMode",
+      "properties": {
+        "siteUrl": "/sites/KnowledgeBase"
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import type { IAttachment } from './attachments';
+import { readArticles, type IArticleLink } from './IKnowledgeService';
 import {
   explainLoadError, isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
   type TeamKey
@@ -18,6 +19,8 @@ export interface IDeskRequest extends ITrackedRequest {
   priority: string;
   reporter: IPerson;
   assignedTo?: { id: number; name: string };
+  /** Knowledge Base articles that have been sent to them. */
+  articles: IArticleLink[];
   /** The person has replied and nobody has dealt with it yet. */
   newReply: boolean;
 }
@@ -84,6 +87,8 @@ export interface IHelpdeskService extends ISupportHubService {
   getStatuses(team: TeamKey, site: string): Promise<string[]>;
   /** Saves everything together. Returns a message if there was anything wrong with the emails about it. */
   applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments?: IAttachment[]): Promise<string | undefined>;
+  /** Keeps articles with the request, as well as any it already has. */
+  linkArticles(request: IDeskRequest, articles: IArticleLink[]): Promise<void>;
   markRead(request: IDeskRequest): Promise<void>;
   addNote(request: IDeskRequest, text: string): Promise<void>;
   /** Emails people mentioned with @ in a reply or note. Returns a message if there was anything wrong. */
@@ -110,6 +115,7 @@ interface IDeskItem {
   OnBehalfOf?: string;
   Cc?: string;
   RaisedBy?: string;
+  Articles?: string;
   Author?: { Title?: string; EMail?: string; Name?: string };
   AssignedTo?: { Id: number; Title: string };
 }
@@ -215,7 +221,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   private async _getQueueAt(team: TeamKey, site: string, resolved: boolean, older: boolean = false): Promise<IDeskRequest[]> {
     const equipment: string = team === 'it' ? ',Equipment' : '';
     const data = await this._get<{ value: IDeskItem[] }>(
-      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf${older ? '' : ',Cc,RaisedBy'}` +
+      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf${older ? '' : ',Cc,RaisedBy,Articles'}` +
       `${equipment},Author/Title,Author/EMail,Author/Name,AssignedTo/Id,AssignedTo/Title&$expand=Author,AssignedTo` +
       (resolved ? `&$filter=Status eq '${RESOLVED}'&$orderby=Id desc&$top=300` : `&$filter=Status ne '${RESOLVED}'&$orderby=Id desc&$top=1000`)
     );
@@ -238,6 +244,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         description: item.Description || '',
         cc: readCc(item.Cc),
         raisedBy: item.RaisedBy || '',
+        articles: readArticles(item.Articles),
         priority: item.Priority || 'Normal',
         newReply: item.NewReply === 'Yes',
         reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || signInAddress(item.Author?.Name), key: item.Author?.Name || '' },
@@ -288,6 +295,13 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   public async getStatuses(team: TeamKey, site: string): Promise<string[]> {
     const field = await this._get<{ Choices?: string[] }>(`${this._teamListUrl(team, site)}/fields/getByInternalNameOrTitle('Status')`);
     return field.Choices || [];
+  }
+
+  public async linkArticles(request: IDeskRequest, articles: IArticleLink[]): Promise<void> {
+    const all: IArticleLink[] = request.articles.concat(articles.filter(link => !request.articles.some(known => known.url === link.url)));
+    if (all.length > request.articles.length) {
+      await this._merge(this._itemUrl(request), { Articles: JSON.stringify(all.map(({ title, url }) => ({ title, url }))) });
+    }
   }
 
   public async applyChanges(request: IDeskRequest, changes: IDeskChanges, attachments: IAttachment[] = []): Promise<string | undefined> {

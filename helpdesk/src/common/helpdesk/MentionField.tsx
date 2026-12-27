@@ -2,6 +2,7 @@ import * as React from 'react';
 import { TextField } from '@fluentui/react/lib/TextField';
 import styles from './Helpdesk.module.scss';
 import type { IStaffMember } from '../services/HelpdeskService';
+import { LinkText } from '../components/LinkText';
 import { Avatar } from './shared';
 
 /** The people named with @ in some text. */
@@ -28,9 +29,9 @@ export function splitMentions(text: string, people: IStaffMember[]): string[] {
   return parts;
 }
 
-/** Shows text with the @names in bold. */
+/** Shows text with the @names in bold, and web addresses as links. */
 export const MentionText: React.FC<{ text: string; people: IStaffMember[] }> = ({ text, people }) => (
-  <>{splitMentions(text, people).map((part, i) => i % 2 ? <strong key={i} className={styles.mention}>{part}</strong> : part)}</>
+  <LinkText text={text} render={words => splitMentions(words, people).map((part, i) => i % 2 ? <strong key={i} className={styles.mention}>{part}</strong> : part)} />
 );
 
 export interface IMentionFieldProps {

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "knowledge-base-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/knowledgeBase/KnowledgeBaseWebPart.js",
+          "manifest": "./src/webparts/knowledgeBase/KnowledgeBaseWebPart.manifest.json"
+        }
+      ]
+    },
+    "article-footer-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/articleFooter/ArticleFooterWebPart.js",
+          "manifest": "./src/webparts/articleFooter/ArticleFooterWebPart.manifest.json"
+        }
+      ]
+    }
+  },
+  "externals": {},
+  "localizedResources": {}
+}

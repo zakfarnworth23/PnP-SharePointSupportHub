@@ -1,5 +1,6 @@
 import type { IAttachment } from './attachments';
 import type { Appearance } from '../theme';
+import type { IKnowledgeService } from './IKnowledgeService';
 
 export type TeamKey = 'it' | 'siteTeam';
 
@@ -203,6 +204,8 @@ export interface ISupportHubService {
   saveSettings(settings: IHubSettings): Promise<void>;
   /** Uploads a logo to the Support Hub site and returns its address. */
   uploadLogo(file: File): Promise<string>;
+  /** The Knowledge Base, if it's installed. Read the settings first. */
+  getKnowledge(): IKnowledgeService | undefined;
   getListUrl(team: TeamKey): string;
   /** The lists that owners edit to change the sites and the emails. */
   getHubListUrl(list: 'sites' | 'emails'): string;

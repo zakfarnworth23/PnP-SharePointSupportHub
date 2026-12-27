@@ -6,6 +6,7 @@ import { Dialog, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
+import { Suggestions } from './HelpSearch';
 import { PeopleField } from './PeopleField';
 import {
   isAudioVisual, PRIORITIES, type IFormChoices, type IPerson, type ISavedRequest, type ISite, type ISupportHubService, type ISupportRequest, type ITeam
@@ -217,6 +218,7 @@ export const RequestForm: React.FC<IRequestFormProps> = ({ service, userName, us
         onRenderCaretDown={renderCaret} onChange={(_, option) => option && update({ priority: option.text })} />
       <TextField label="Subject" required maxLength={150} value={answers.subject} disabled={locked}
         errorMessage={missing(answers.subject)} onChange={(_, value) => update({ subject: value || '' })} />
+      {!locked && <Suggestions service={service} team={team.key} text={answers.subject} />}
       <TextField label="What’s the problem?" required multiline rows={4} resizable={false} value={answers.description} disabled={locked}
         errorMessage={missing(answers.description)} onChange={(_, value) => update({ description: value || '' })} />
 

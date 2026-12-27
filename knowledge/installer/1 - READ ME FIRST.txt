@@ -1,0 +1,47 @@
+SUPPORT HUB KNOWLEDGE BASE 1.0.0
+
+Help articles that people can search and browse, with templates and approvals.
+It is optional, and works with or without the Support Hub. If the Support Hub is
+there, it uses the same logo, and shows in the Helpdesk and the side panel.
+
+WHAT EACH FILE IS
+  1 - READ ME FIRST                        These instructions
+  2 - INSTALL OR UPDATE (double-click me)  Installs it, or puts a newer version on
+  Files                                    Used by the installer. Leave it alone
+
+INSTALL
+  Right-click the zip and choose Extract All, then double-click file 2. Sign in as
+  a Global Administrator when a browser window opens. It can open behind others.
+  It makes three SharePoint sites:
+    Knowledge Base    the page that everyone opens
+    IT help           articles that everyone in your organisation can read
+    Internal IT       articles that only the people you choose can read
+  SharePoint itself decides who can open each one.
+
+WRITE AN ARTICLE
+  Open the Knowledge Base, choose Articles, then Write an article. Pick a topic and a
+  template, and it opens in SharePoint's own editor. When it's ready, choose Submit
+  for approval there, or Send for approval in the Knowledge Base.
+  Keep the Article footer at the bottom. It asks people whether the article helped.
+
+APPROVE ARTICLES
+  Approvers get an email, and see a number next to Approvals in the Knowledge Base.
+  They can approve an article, or send it back with a comment. Until then, readers
+  see the last approved version, or nothing if there isn't one.
+
+CHANGE HOW IT WORKS
+  Owners see Settings in the Knowledge Base, for the area they're in:
+    - whether articles need approval, who approves them, and whether they're emailed
+    - who can write, and who can read an internal area
+    - the name, the welcome, the colour and who to contact
+  Topics and templates are ordinary SharePoint lists and pages, with links to them
+  at the bottom of Settings.
+
+ADD ANOTHER AREA, SUCH AS HR
+  Run the installer again. It asks if you want to add one, and makes its site.
+  To change who an area is for, change "Who can read it" in the Knowledge Areas list,
+  then run the installer again. It changes the permissions on the site to match.
+
+IF THE INSTALLER STOPS
+  Nothing you already had is removed. Fix what the message says and run it again.
+  Details are in Files\setup-log.txt.

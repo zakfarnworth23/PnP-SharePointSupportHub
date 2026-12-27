@@ -584,7 +584,73 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
 
   .linkButton {
     align-self: center;
-    margin-left: auto;
+  }
+}
+
+.composerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-left: auto;
+}
+
+.insertArticle {
+  position: relative;
+}
+
+.articlePicker {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 10px;
+  width: min(400px, 80vw);
+  padding: 12px;
+  box-sizing: border-box;
+  background: var(--hub-card);
+  border: 1px solid var(--hub-line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+
+  .search {
+    width: 100%;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    border-bottom: 1px solid var(--hub-line);
+
+    button {
+      width: 100%;
+      padding: 8px 6px;
+      font: inherit;
+      text-align: left;
+      color: var(--hub-text);
+      background: none;
+      border: 0;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        background: var(--hub-tint);
+      }
+
+      span {
+        display: block;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--hub-subtext);
+      }
+    }
   }
 }
 

@@ -580,3 +580,62 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
   min-height: 0;
   padding: 0;
 }
+
+.helpSearch {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.helpBox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--hub-subtext);
+  border: 1px solid var(--hub-subtext);
+  border-radius: 2px;
+
+  &:focus-within {
+    border-color: var(--hub-accent);
+    box-shadow: 0 0 0 1px var(--hub-accent);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    color: var(--hub-text);
+    background: none;
+    border: 0;
+    outline: 0;
+  }
+}
+
+.helpResults {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 6px 0;
+  }
+
+  a {
+    color: var(--hub-accent);
+  }
+
+  span {
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--hub-subtext);
+  }
+}
+
+.suggestions {
+  padding: 12px 14px 8px;
+  background: var(--hub-tint);
+  border-radius: 2px;
+}

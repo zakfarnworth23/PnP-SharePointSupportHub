@@ -3,6 +3,8 @@ import type { IAttachment } from './attachments';
 import { createHubTheme, isColour } from '../theme';
 import { buildEmail, isTurnedOn, LOGO_ID, type EmailKey, type IEmailContent, type IEmailRow } from './emails';
 import { loadLogo, type IEmailLogo } from './logo';
+import type { IKnowledgeService } from './IKnowledgeService';
+import { KnowledgeService } from './KnowledgeService';
 import { readStored, requestKey, store } from './unread';
 import {
   DEFAULT_EQUIPMENT,
@@ -257,6 +259,7 @@ export class SupportHubService implements ISupportHubService {
   private _brand: { logoUrl: string; organisation: string; accent: string } = { logoUrl: '', organisation: DEFAULT_SETTINGS.organisationName, accent: '' };
   private _logo: { url: string; loading: Promise<IEmailLogo | undefined> } | undefined;
   private _emails: { at: number; loading: Promise<IEmailRow[]> } | undefined;
+  private _knowledge: { url: string; service: IKnowledgeService } | undefined;
   private readonly _access: Record<string, { at: number; low: Promise<number> }> = {};
 
   public constructor(protected readonly _context: IServiceContext, siteUrl?: string) {
@@ -294,6 +297,14 @@ export class SupportHubService implements ISupportHubService {
     this._teams = { it: team('it', 'ITSupport'), siteTeam: team('siteTeam', 'SiteTeam') };
 
     this._helpdeskUrl = httpsUrl(values.get('HelpdeskUrl') || '', this._siteUrl);
+
+    // Its installer fills this in. Only a site in this tenant is used.
+    const knowledgeUrl: string = httpsUrl(values.get('KnowledgeUrl') || '', this._siteUrl);
+    if (!knowledgeUrl || new URL(knowledgeUrl).origin !== new URL(this._siteUrl).origin) {
+      this._knowledge = undefined;
+    } else if (this._knowledge?.url !== knowledgeUrl) {
+      this._knowledge = { url: knowledgeUrl, service: new KnowledgeService(this._context, knowledgeUrl) };
+    }
 
     const teamEmails: Record<TeamKey, string> = { it: text('ITSupportEmail', ''), siteTeam: text('SiteTeamEmail', '') };
     this._sites = readSites(saved.sites, teamEmails);
@@ -371,6 +382,10 @@ export class SupportHubService implements ISupportHubService {
       { body: file }
     ));
     return `${folder}/${name}`;
+  }
+
+  public getKnowledge(): IKnowledgeService | undefined {
+    return this._knowledge?.service;
   }
 
   public getListUrl(team: TeamKey): string {

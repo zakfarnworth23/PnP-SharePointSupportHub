@@ -13,6 +13,8 @@ import { formatSize, MAX_TOTAL_BYTES, readAttachment, totalSize, type IAttachmen
 import { isAudioVisual, PRIORITIES, RESOLVED, siteName, type IHubSettings, type TeamKey } from '../services/ISupportHubService';
 import type { IDeskChanges, IDeskRequest, IFileLink, IHelpdeskService, IThreadEntry } from '../services/HelpdeskService';
 import type { ITeamData } from './Helpdesk';
+import { articleText, type IArticle } from '../services/IKnowledgeService';
+import { InsertArticle } from './InsertArticle';
 import { findMentions, MentionField, MentionText } from './MentionField';
 import { Avatar, formatDate, renderCaret, toOptions } from './shared';
 
@@ -42,6 +44,8 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
   const [tab, setTab] = React.useState<'reply' | 'note'>('reply');
   const [reply, setReply] = React.useState('');
   const [note, setNote] = React.useState('');
+  const knowledge = service.getKnowledge();
+  const [articles, setArticles] = React.useState<IArticle[]>([]);
   const [attachments, setAttachments] = React.useState<IAttachment[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -106,8 +110,12 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
     }
   };
 
-  const change = async (changes: IDeskChanges, files: IAttachment[] = []): Promise<boolean> => run(async () => {
+  const change = async (changes: IDeskChanges, files: IAttachment[] = [], sent: IArticle[] = []): Promise<boolean> => run(async () => {
     setWarning(await service.applyChanges(request, changes, files) || '');
+    if (sent.length) {
+      // The reply has gone by now, so this mustn't make it look as if it hasn't.
+      await service.linkArticles(request, sent).catch(() => undefined);
+    }
   }, 'That couldn’t be saved. Try again.');
 
   /** Emails anyone named with @, after the reply or note itself has been saved. */
@@ -132,9 +140,10 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
       changes.assignedTo = me;
     }
     const text: string = reply.trim();
-    if (await change(changes, attachments)) {
+    if (await change(changes, attachments, articles.filter(article => text.indexOf(article.url) !== -1))) {
       await tellMentioned(text, false);
       setReply('');
+      setArticles([]);
       setAttachments([]);
       setHadReply(false);
       setReplyToAll(true);
@@ -165,6 +174,13 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
     setAttachments(next);
   };
 
+  const insertArticle = (article: IArticle): void => {
+    const [text, setText] = tab === 'reply' ? [reply, setReply] : [note, setNote];
+    // On a line of its own, which is what turns it into a link.
+    setText(`${text.replace(/\s+$/, '')}${text.trim() ? '\n\n' : ''}${articleText(article)}\n`);
+    if (tab === 'reply') { setArticles(articles.concat(article)); }
+  };
+
   const passOn = async (): Promise<void> => {
     setConfirmPass(false);
     setBusy(true);
@@ -178,6 +194,9 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
     }
   };
 
+  const picker: React.ReactElement | undefined = knowledge && (
+    <InsertArticle key={tab} service={service} knowledge={knowledge} team={request.team} subject={request.subject} includeInternal={tab === 'note'} disabled={busy} onChoose={insertArticle} />
+  );
   const messages: IThreadEntry[] = (entries || []).filter(e => e.kind !== 'change');
   const history: IThreadEntry[] = (entries || []).filter(e => e.kind === 'change');
   const lastReply: IThreadEntry | undefined = messages.filter(e => e.kind === 'reply').slice(-1)[0];
@@ -265,9 +284,15 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
                     event.target.value = '';
                     addFiles(chosen).catch(() => undefined);
                   }} />
-                  <button type="button" className={styles.linkButton} disabled={busy} onClick={() => fileInput.current?.click()}>Attach a file</button>
+                  <span className={styles.composerLinks}>
+                    {picker}
+                    <button type="button" className={styles.linkButton} disabled={busy} onClick={() => fileInput.current?.click()}>Attach a file</button>
+                  </span>
                 </>
-              : <PrimaryButton text={busy ? 'Saving…' : 'Add note'} disabled={busy || !note.trim()} onClick={() => { sendNote().catch(() => undefined); }} />}
+              : <>
+                  <PrimaryButton text={busy ? 'Saving…' : 'Add note'} disabled={busy || !note.trim()} onClick={() => { sendNote().catch(() => undefined); }} />
+                  <span className={styles.composerLinks}>{picker}</span>
+                </>}
           </div>
         </div>
       </div>
@@ -310,6 +335,9 @@ export const RequestView: React.FC<IRequestViewProps> = ({ service, request, isU
             </dd>
           )}
           <dt>Sent</dt><dd>{formatDate(request.created)}</dd>
+          {request.articles.length > 0 && (
+            <><dt>Articles</dt><dd>{request.articles.map(link => <div key={link.url}><a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a></div>)}</dd></>
+          )}
         </dl>
         {history.length > 0 && (
           <>

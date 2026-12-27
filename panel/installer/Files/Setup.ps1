@@ -26,44 +26,6 @@ function Select-Logo {
   }
 }
 
-function Find-Site([string] $Url) {
-  return Get-PnPTenantSite -Filter "Url -like '$Url'" | Where-Object { $_.Url.TrimEnd('/') -eq $Url -and $_.Status -in $null, 'Active' }
-}
-
-# Creates a communication site and waits for it, saying how it is going. (New-PnPSite waits up to 13 minutes in silence,
-# and doesn't pass on the reason if SharePoint gives up.)
-function New-Site([string] $Title, [string] $Url) {
-  $byHand = "Make it yourself: SharePoint admin center > Active sites > Create > Communication site, called '$Title', with the address $Url. Then run this again and it carries on from there."
-  $statusUrl = "/_api/SPSiteManager/status?url='$([Uri]::EscapeDataString($Url))'"
-  # An earlier run may have started it.
-  $site = Invoke-PnPSPRestMethod -Url $statusUrl
-  if ($site.SiteStatus -notin 1, 2) {
-    $language = (Get-PnPWeb -Includes Language).Language
-    $request = @{
-      Title = $Title; Url = $Url; Lcid = $(if ($language) { $language } else { 1033 }); WebTemplate = 'SITEPAGEPUBLISHING#0'
-      SiteDesignId = '00000000-0000-0000-0000-000000000000'; ShareByEmailEnabled = $false; Description = ''
-    }
-    $site = Invoke-PnPSPRestMethod -Method Post -Url '/_api/SPSiteManager/create' -Content (@{ request = $request } | ConvertTo-Json)
-  }
-  # 1 is still being made, 2 is ready, 3 is failed and 4 is that the address is taken.
-  for ($try = 1; $site.SiteStatus -ne 2; $try++) {
-    if ($site.SiteStatus -eq 4) { throw "SharePoint says $Url is already taken. Look for it in SharePoint admin center > Deleted sites. Restore it, or permanently delete it, then run this again." }
-    if ($site.SiteStatus -ne 1) { throw "SharePoint couldn't create $Url (status $($site.SiteStatus)). $($site.ErrorMessage) $byHand" }
-    if ($try -gt 90) { throw "SharePoint is still creating $Url after 15 minutes. It may finish by itself, so try again later. $byHand" }
-    if ($try % 6 -eq 0) { Write-Host "  Still being created by SharePoint ($($try / 6) min)..." }
-    Start-Sleep -Seconds 10
-    try {
-      $site = Invoke-PnPSPRestMethod -Url $statusUrl
-      # The status can stay at 1 after the site is ready, so look for the site itself too.
-      if ($site.SiteStatus -eq 1 -and (Find-Site $Url)) { break }
-    }
-    catch { Write-Verbose 'Asks again next time.' }
-  }
-  Write-Host '  Created.'
-}
-
-function Get-Everyone { return "c:0-.f|rolemanager|spo-grid-all-users/$(Get-PnPTenantId)" }
-function Test-Group([string] $Name) { return [bool] (Get-PnPGroup | Where-Object Title -eq $Name) }
 
 # People can add items, but only see and edit their own. If the site has a group for who can send requests, it's only them.
 # Otherwise it's everyone in the organisation. $Site is a row from Get-Sites.
@@ -145,15 +107,6 @@ function Set-RequestList([string] $Title, [string] $Url, [string[]] $TextColumns
   Set-PnPListPermission -Identity $listId -Group $StaffGroup -AddRole 'Full Control'
 }
 
-function Add-Staff([string] $Group, [string] $People) {
-  foreach ($person in ($People -split '[,;]' | ForEach-Object Trim | Where-Object { $_ })) {
-    Invoke-Optional "Staff: add $person to the $Group group on that team's site." {
-      Add-PnPGroupMember -LoginName $person -Group $Group
-      Write-Host "  Added $person to $Group"
-    }
-  }
-}
-
 function Test-Lockdown([string] $Url) {
   # This SharePoint feature can stop people who only have access to one list from using it through the panel.
   if (Get-PnPFeature -Scope Site | Where-Object { "$($_.DefinitionId)" -eq '7c637b23-06c4-472d-9a9a-7c762762c2c7' }) {
@@ -163,29 +116,6 @@ function Test-Lockdown([string] $Url) {
 
 function Add-TeamFlows([string] $Team, [string] $SiteUrl, [string] $ListUrl, $Site) {
   Set-FlowPackage $Team "$($Team -replace ' ', '-')-Email-Users.zip" 'send emails' $SiteUrl $ListUrl '' $Site
-}
-
-# Everyone can read these lists, but only owners can change them.
-function Set-OwnersOnly([string] $ListId) {
-  Set-PnPList -Identity $ListId -BreakRoleInheritance -CopyRoleAssignments | Out-Null
-  try { Set-PnPListPermission -Identity $ListId -Group (Get-PnPGroup -AssociatedMemberGroup).Id -RemoveRole 'Edit' }
-  catch { Write-Verbose 'Members already have no edit access.' }
-}
-
-# Adds the columns that a list doesn't have yet, from their XML, and shows them all.
-function Add-Columns([string] $ListId, [System.Collections.IDictionary] $Columns) {
-  $existing = @(Get-PnPField -List $ListId | ForEach-Object InternalName)
-  $added = $false
-  foreach ($name in $Columns.Keys) {
-    if ($existing -contains $name) { continue }
-    $type, $label, $inside = $Columns[$name]
-    Add-PnPFieldFromXml -List $ListId -FieldXml "<Field Type=""$type"" Name=""$name"" StaticName=""$name"" DisplayName=""$label"" $(if ($type -eq 'Note') { 'NumLines="6" RichText="FALSE"' })>$inside</Field>" | Out-Null
-    $added = $true
-  }
-  if ($added) {
-    $view = Get-PnPView -List $ListId | Where-Object DefaultView | Select-Object -First 1
-    if ($view) { Set-PnPView -List $ListId -Identity $view.Id -Fields (@('LinkTitle') + @($Columns.Keys)) | Out-Null }
-  }
 }
 
 # The list of sites, starting with one for the lists that are already there.
@@ -345,15 +275,6 @@ function Add-Sites {
     Set-PnPListItem -List $sitesList -Identity $site.Id -Values ($site.Values + @{ SetUpAs = $site.SetUpAs }) | Out-Null
   }
   $todo.Add("Who can use each site: add people to its groups. On $itUrl$(if ($siteTeamUrl -ne $itUrl) { " and $siteTeamUrl" }) open Site settings > People and groups, and look for $(($new | ForEach-Object { "'$(Get-Requesters $_)'" }) -join ', ')$(if ($askMain) { " and '$(Get-Requesters $main)'" }), and the staff groups with the same names. You don't need this installer for that.")
-}
-
-# Asks an optional question whose answer isn't kept for next time.
-function Read-Once([string] $Question, [string] $Pattern) {
-  while ($true) {
-    $answer = "$(Read-Host $Question)".Trim()
-    if (-not $answer -or $answer -match $Pattern) { return $answer }
-    Write-Host '  That does not look right. Please try again.' -ForegroundColor Yellow
-  }
 }
 
 $itChoices = [ordered]@{

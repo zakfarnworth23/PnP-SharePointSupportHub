@@ -5,7 +5,8 @@ import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
 import { HubContent, type ISupportHubProps } from './SupportHub';
 import { useHub } from './useHub';
-import { OPEN_REQUEST } from '../services/ISupportHubService';
+import { OPEN_PANEL_EVENT, type IOpenPanel } from '../services/IKnowledgeService';
+import { OPEN_REQUEST, type TeamKey } from '../services/ISupportHubService';
 
 export interface ISidePanelProps extends ISupportHubProps {
   defaultOpen?: boolean;
@@ -16,7 +17,22 @@ export const SidePanel: React.FC<ISidePanelProps> = ({ defaultOpen = false, ...p
   // From the button in an email. Closing the panel forgets it.
   const [openRequest, setOpenRequest] = React.useState(() => new URLSearchParams(window.location.search).get(OPEN_REQUEST) || undefined);
   const [open, setOpen] = React.useState(defaultOpen || !!openRequest);
-  const close = (): void => { setOpen(false); setOpenRequest(undefined); };
+  const [openTeam, setOpenTeam] = React.useState<{ team: TeamKey; times: number }>();
+  const close = (): void => { setOpen(false); setOpenRequest(undefined); setOpenTeam(undefined); };
+  // From the contact button in the Knowledge Base.
+  React.useEffect(() => {
+    const onOpen = (event: Event): void => {
+      const detail: IOpenPanel = (event as CustomEvent<IOpenPanel>).detail;
+      if (detail?.team === 'it' || detail?.team === 'siteTeam') {
+        detail.handled = true;
+        setOpenRequest(undefined);
+        setOpenTeam(previous => ({ team: detail.team, times: (previous?.times || 0) + 1 }));
+        setOpen(true);
+      }
+    };
+    window.addEventListener(OPEN_PANEL_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PANEL_EVENT, onOpen);
+  }, []);
   const hub = useHub(props.service, props.userEmail, open);
   const count: number = hub.unread.length;
 
@@ -46,7 +62,7 @@ export const SidePanel: React.FC<ISidePanelProps> = ({ defaultOpen = false, ...p
           content: { height: '100%', padding: 0 }
         }}
       >
-        <HubContent {...props} hub={hub} openRequest={openRequest} onClose={close} />
+        <HubContent key={openTeam?.times || 0} {...props} hub={hub} openRequest={openRequest} openTeam={openTeam?.team} onClose={close} />
       </Panel>
     </ThemeProvider>
   );

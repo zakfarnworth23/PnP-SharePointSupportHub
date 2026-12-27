@@ -49,6 +49,15 @@ const FONT: string = '\'Segoe UI\',\'Segoe UI Web (West European)\',-apple-syste
 export const escapeHtml = (text: string): string => text
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const withBreaks = (text: string): string => escapeHtml(text.trim()).replace(/\r?\n/g, '<br>');
+/** An article is written as its title, a colon and its address, and shows as its title. */
+const withLinks = (html: string, colour: string): string => {
+  const link = (url: string, text: string): string => `<a href="${url}" style="color:${colour};">${text}</a>`;
+  return html.split('<br>').map(line => {
+    const article: RegExpExecArray | null = /^(.+): (https:\/\/[^\s<>]+)$/.exec(line);
+    return article && article[1].indexOf('https://') === -1 ? link(article[2], article[1])
+      : line.replace(/https:\/\/(?:&amp;|[^\s<>&])*(?:&amp;|[^\s<>&.,;:!?)\]])/g, url => link(url, url));
+  }).join('<br>');
+};
 
 /** Fills in words such as {first name}. Anything in brackets that isn't one of them is left alone. */
 export function fill(text: string, words: Record<string, string>): string {
@@ -61,10 +70,10 @@ export function fill(text: string, words: Record<string, string>): string {
 const paragraph = (html: string): string =>
   `<p style="margin:0 0 16px;font-family:${FONT};font-size:15px;line-height:22px;color:#323130;">${html}</p>`;
 
-const quoteBox = ({ by, at, text }: { by: string; at: string; text: string }): string =>
+const quoteBox = ({ by, at, text }: { by: string; at: string; text: string }, colour: string): string =>
   '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;"><tr>' +
   `<td bgcolor="#f3f2f1" style="padding:16px 20px;font-family:${FONT};font-size:15px;line-height:22px;color:#323130;background:#f3f2f1;">` +
-  `<span style="font-weight:600;">${escapeHtml(by)}</span> <span style="font-size:13px;color:#605e5c;">${escapeHtml(at)}</span><br>${withBreaks(text)}</td></tr></table>`;
+  `<span style="font-weight:600;">${escapeHtml(by)}</span> <span style="font-size:13px;color:#605e5c;">${escapeHtml(at)}</span><br>${withLinks(withBreaks(text), colour)}</td></tr></table>`;
 
 const detailsTable = (details: Record<string, string>): string => {
   const cell: string = `font-family:${FONT};font-size:14px;line-height:20px;border-bottom:1px solid #e1dfdd;`;
@@ -126,7 +135,7 @@ export function buildEmail(key: EmailKey, rows: IEmailRow[], content: IEmailCont
     heading: wording(row?.Heading?.trim() || standard.heading),
     about: escapeHtml(content.id === undefined ? title : `#${content.id}, ${title}`),
     message: message.trim().split(/(?:\r?\n){2,}/).filter(text => text.trim()).map(text => paragraph(wording(text.trim()).replace(/\r?\n/g, '<br>'))).join(''),
-    quote: content.quote ? quoteBox(content.quote) : '',
+    quote: content.quote ? quoteBox(content.quote, brand.colour) : '',
     details: content.details ? detailsTable(content.details) : '',
     button: buttonLink(fill(row?.ButtonText?.trim() || standard.button, words), content.link, brand),
     footer: wording(row ? row.Footer || '' : standard.footer)

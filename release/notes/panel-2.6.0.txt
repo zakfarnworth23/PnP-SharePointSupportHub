@@ -1,3 +1,5 @@
+Finds help articles, if you have the Knowledge Base: search on the home page, and suggestions as you type a subject
+Links in replies can be clicked
 Sites no longer disappear from the form after the connection drops
 Raise a request for someone else. They own it, and you’re copied in
 Copy people in when you send a request, or later. They get the emails too

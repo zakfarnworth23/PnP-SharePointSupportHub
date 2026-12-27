@@ -1,11 +1,12 @@
 # Support Hub for SharePoint
 
-Two SharePoint Framework apps that share the same lists, and the releases site they are installed from.
+Two SharePoint Framework apps that share the same lists, an optional Knowledge Base, and the releases site they are installed from.
 
 | Folder | What it is |
 | --- | --- |
 | [`panel`](panel) | The Support tab on every page, where staff send requests and follow them |
 | [`helpdesk`](helpdesk) | The full page where IT Support and the Site Team manage requests |
+| [`knowledge`](knowledge) | Optional. Help articles, with search, templates and approvals |
 | [`release`](release) | Makes the releases site and the updater |
 | [`tools/flows`](tools/flows) | Makes and tests the Power Automate packages in the `flow` folders |
 
@@ -22,7 +23,7 @@ The addresses are in `release/apps.mjs`.
 
 ### Password
 
-`middleware.js` asks for a password before Vercel serves anything except `install.ps1`, which is the script that asks for it. Set it as `RELEASES_PASSWORD` in the Vercel project's environment variables, at least 12 characters, then redeploy. Changing it signs everyone out. Without it, the site stays shut.
+`middleware.js` asks for a password before Vercel serves anything except `install.ps1` and `knowledge-base.ps1`, which are the scripts that ask for it. Set it as `RELEASES_PASSWORD` in the Vercel project's environment variables, at least 12 characters, then redeploy. Changing it signs everyone out. Without it, the site stays shut.
 
 To release a change:
 
@@ -44,6 +45,20 @@ To release a change:
 Downloads are checked against the SHA-256 in `latest.json`. Answers are kept for each tenant in `%LocalAppData%\Support Hub`, and files in `Documents\Support Hub\<tenant>`. The sign-in uses Microsoft's Azure PowerShell app, as PnP PowerShell does, because a new tenant has no app registration yet. The `.cmd` on the releases page does the same by double-click. The stage site's copies use stage.
 
 The installers run as a Global Administrator, so anyone who can push to this repository, or change its Vercel project, can run code as one. Keep two-factor sign-in on for both, and protect `prod`.
+
+## Knowledge Base
+
+It is a product of its own, installed with `knowledge-base.ps1`. That is `install.ps1` with `-Product knowledge`. The usual line never adds it, but keeps it up to date once it is there, and either line updates the other apps if they are installed.
+
+`/sites/KnowledgeBase` has the portal and the `Knowledge Areas` list. Each area is a site of its own, such as `/sites/KnowledgeBase-it-help`, because SharePoint only has one Site Pages library for each site, and permissions and content approval are set there:
+
+| Group | Can |
+| --- | --- |
+| `IT help Readers` | Read published articles. Everyone is in it if the area is for everyone |
+| `IT help Writers` | Write articles, and send them for approval |
+| `IT help Approvers` | Also approve them, using a permission level the installer adds |
+
+If the Support Hub is there, the installer puts `KnowledgeUrl` in its settings. The Helpdesk and the side panel show nothing about articles without it. Internal areas are never offered in a reply.
 
 ## Sites
 

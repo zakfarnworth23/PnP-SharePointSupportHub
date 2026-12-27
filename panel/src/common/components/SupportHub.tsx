@@ -5,6 +5,7 @@ import { ThemeProvider } from '@fluentui/react/lib/Theme';
 import styles from './SupportHub.module.scss';
 import { Icon, type IconName } from './Icons';
 import { CustomisePage } from './CustomisePage';
+import { HelpSearch } from './HelpSearch';
 import { RequestForm } from './RequestForm';
 import { MyIncidents } from './MyIncidents';
 import { useHub, type IHubState } from './useHub';
@@ -22,6 +23,8 @@ interface IHubContentProps extends ISupportHubProps {
   hub: IHubState;
   /** A request to open at, from a link in an email. */
   openRequest?: string;
+  /** A team's form to open at, from the Knowledge Base. */
+  openTeam?: TeamKey;
   /** Set when shown in the side panel; adds a close button to the header. */
   onClose?: () => void;
 }
@@ -47,9 +50,9 @@ const HubButton: React.FC<IHubButtonProps> = ({ icon, label, hint, count = 0, di
   </button>
 );
 
-export const HubContent: React.FC<IHubContentProps> = ({ service, userName, userEmail, version, hub, openRequest, onClose }) => {
+export const HubContent: React.FC<IHubContentProps> = ({ service, userName, userEmail, version, hub, openRequest, openTeam, onClose }) => {
   const { settings, settingsFailed, theme, unread } = hub;
-  const [page, setPage] = React.useState<'home' | 'myIncidents' | 'customise' | TeamKey>(openRequest ? 'myIncidents' : 'home');
+  const [page, setPage] = React.useState<'home' | 'myIncidents' | 'customise' | TeamKey>(openRequest ? 'myIncidents' : openTeam || 'home');
   const [canCustomise, setCanCustomise] = React.useState(false);
 
   React.useEffect(() => {
@@ -66,10 +69,12 @@ export const HubContent: React.FC<IHubContentProps> = ({ service, userName, user
     );
   };
 
+  const knowledge = service.getKnowledge();
   const renderHome = (all: IHubSettings): React.ReactElement => (
     <>
       <h2 className={styles.title}>{all.welcomeTitle}</h2>
       <p className={styles.intro}>Signed in as {userName}</p>
+      {knowledge && <HelpSearch service={service} knowledge={knowledge} />}
       {renderTeamButton(all, 'it', 'headset')}
       {renderTeamButton(all, 'siteTeam', 'team')}
       {all.trackRequests && (

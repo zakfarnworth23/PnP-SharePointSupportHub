@@ -3,7 +3,7 @@
   "solution": {
     "name": "support-hub-client-side-solution",
     "id": "934fd8f3-5a37-4b9c-b731-6a1441d7274c",
-    "version": "2.5.1.0",
+    "version": "2.6.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "developer": {
@@ -29,7 +29,7 @@
         "title": "Support Hub side panel",
         "description": "Adds the Support Hub side panel to SharePoint pages.",
         "id": "40385b3d-7c6d-443e-a7cb-86b17fb8e8ed",
-        "version": "2.5.1.0",
+        "version": "2.6.0.0",
         "assets": {
           "elementManifests": [
             "elements.xml",

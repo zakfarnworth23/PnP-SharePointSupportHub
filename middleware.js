@@ -1,6 +1,7 @@
 // Vercel runs this before it serves anything, so every file on the releases site needs the password.
 // The password is RELEASES_PASSWORD in the Vercel project's environment variables. It is never in this repository.
 import { next } from '@vercel/functions/middleware';
+import { PRODUCTS } from './release/apps.mjs';
 import { page } from './release/page.mjs';
 
 export const config = { runtime: 'nodejs' };
@@ -8,8 +9,8 @@ export const config = { runtime: 'nodejs' };
 const COOKIE = '__Host-releases';
 const SIGNED_IN_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_LENGTH = 12;
-// The script that asks for the password has to be reachable without it. It holds nothing private.
-const OPEN_PATH = '/install.ps1';
+// The scripts that ask for the password have to be reachable without it. They hold nothing private.
+const OPEN_PATHS = PRODUCTS.map(product => `/${product.script}`);
 
 const encoder = new TextEncoder();
 
@@ -61,7 +62,7 @@ ${wrong ? '<p class="bad" id="wrong" role="alert">That password isn’t right. T
 
 export default async function middleware(request) {
   const { pathname } = new URL(request.url);
-  if (pathname === OPEN_PATH) {
+  if (OPEN_PATHS.includes(pathname)) {
     return next();
   }
 

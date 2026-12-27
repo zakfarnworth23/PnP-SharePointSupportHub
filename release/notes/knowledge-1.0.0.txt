@@ -1,0 +1,6 @@
+A portal with search at the top, topics, and popular and new articles
+Areas with their own access: IT help for everyone, and Internal IT for the people you choose
+Write articles in SharePoint from templates, which you can change
+Approvals, with a page for approvers, emails, and settings to choose who approves
+Asks readers whether each article helped
+Connects to the Helpdesk and the side panel if they are there

@@ -6,6 +6,7 @@ import { Dialog, DialogFooter, DialogType } from '@fluentui/react/lib/Dialog';
 import { MessageBar, MessageBarType } from '@fluentui/react/lib/MessageBar';
 import styles from './SupportHub.module.scss';
 import { Icon } from './Icons';
+import { LinkText } from './LinkText';
 import { PeopleField, useNames } from './PeopleField';
 import { FILTERS, matchesFilter, RESOLVED, siteName } from '../services/ISupportHubService';
 import type { IHubSettings, ISupportHubService, ITeam, ITrackedRequest, IUpdate, RequestFilter, TeamKey } from '../services/ISupportHubService';
@@ -181,7 +182,7 @@ const RequestDetail: React.FC<IRequestDetailProps> = ({ service, request, team, 
                   <span className={styles.buttonHint}>{formatDate(update.created)}{update.byEmail && ', by email'}</span>
                   {isNew && <span className={styles.newLabel}>New</span>}
                 </div>
-                <div>{update.text}</div>
+                <div><LinkText text={update.text} /></div>
               </li>
             );
           })}

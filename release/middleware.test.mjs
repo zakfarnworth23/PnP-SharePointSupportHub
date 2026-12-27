@@ -10,9 +10,10 @@ const signIn = password => ask('/sign-in', { method: 'POST', body: new URLSearch
 
 beforeEach(() => { process.env.RELEASES_PASSWORD = PASSWORD; });
 
-test('only the install script is open', async () => {
+test('only the install scripts are open', async () => {
   assert(allowed(await ask('/install.ps1')));
-  for (const path of ['/', '/index.html', '/latest.json', '/Update.ps1', '/a.zip', '/install.ps1/', '//install.ps1', '/INSTALL.ps1', '/x/../latest.json', '/sign-in']) {
+  assert(allowed(await ask('/knowledge-base.ps1')));
+  for (const path of ['/', '/index.html', '/latest.json', '/Update.ps1', '/a.zip', '/install.ps1/', '//install.ps1', '/INSTALL.ps1', '/knowledge-base.ps1/x', '/Knowledge-Base.cmd', '/x/../latest.json', '/sign-in']) {
     const response = await ask(path);
     assert.equal(response.status, 401, path);
     assert(!allowed(response), path);

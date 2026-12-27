@@ -1,4 +1,4 @@
-# Used by Setup.ps1. The Support Hub panel and the Helpdesk each have a copy of this file.
+# Used by Setup.ps1. The Support Hub panel, the Helpdesk and the Knowledge Base each have a copy of this file.
 $root = Split-Path $PSScriptRoot
 # Kept for this Windows user rather than in the folder, so that every version of the installers finds the same answers.
 $answersFolder = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Support Hub'
@@ -133,6 +133,10 @@ function Add-EmailColumns([string] $ListId) {
     Add-PnPFieldFromXml -List $ListId -FieldXml '<Field Type="Note" Name="Cc" StaticName="Cc" DisplayName="Copied in" NumLines="3" RichText="FALSE" />' | Out-Null
   }
   if ($columns -notcontains 'ConversationId') { Add-PnPField -List $ListId -DisplayName 'ConversationId' -InternalName 'ConversationId' -Type Text | Out-Null }
+  # The Knowledge Base articles that the Helpdesk has sent, if that is installed.
+  if ($columns -notcontains 'Articles') {
+    Add-PnPFieldFromXml -List $ListId -FieldXml '<Field Type="Note" Name="Articles" StaticName="Articles" DisplayName="Articles" NumLines="3" RichText="FALSE" />' | Out-Null
+  }
   # Who a request is for, until it has been handed over to them, and who raised it for them.
   foreach ($name in 'OnBehalfOf', 'RaisedBy') {
     if ($columns -notcontains $name) { Add-PnPField -List $ListId -DisplayName $name -InternalName $name -Type Text | Out-Null }
@@ -339,16 +343,16 @@ function Test-MailApproved([string] $Scope = 'Mail.Send') {
 
 # Lets the apps send email. Uploading an app asks SharePoint for this, but a new tenant can be slow to show the request, or
 # lose it, so this waits and then uploads the app again.
-function Approve-Mail([string] $FileName) {
-  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send and Mail.Send.Shared. If they are not there, run this again.'
+function Approve-Mail([string] $FileName, [string[]] $Scopes = @('Mail.Send', 'Mail.Send.Shared')) {
+  $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve ' + ($Scopes -join ' and ') + '. If it is not there, run this again.'
   Invoke-Optional $manual {
     Connect-Site $adminUrl
     $known = @{}
-    foreach ($scope in 'Mail.Send', 'Mail.Send.Shared') { $known[$scope] = Test-MailApproved $scope }
-    $wanted = @('Mail.Send', 'Mail.Send.Shared' | Where-Object { -not $known[$_] })
+    foreach ($scope in $Scopes) { $known[$scope] = Test-MailApproved $scope }
+    $wanted = @($Scopes | Where-Object { -not $known[$_] })
     if (-not $wanted) { Write-Host '  Already approved.'; return }
     Write-Host '  Mail.Send lets the apps send email as the person signed in. Without it, no emails are sent.'
-    Write-Host '  Mail.Send.Shared lets staff send from their team''s address, but only if Exchange allows them to.'
+    if ($Scopes -contains 'Mail.Send.Shared') { Write-Host '  Mail.Send.Shared lets staff send from their team''s address, but only if Exchange allows them to.' }
     Write-Host '  SharePoint gives these to every SPFx add-in in your organisation, not only Support Hub.'
     if (-not (Confirm-Yes "Approve $($wanted -join ' and ')?")) { $todo.Add($manual); return }
     # What SharePoint gives the permission to. It can be turned off, or not made yet.
@@ -375,5 +379,86 @@ function Approve-Mail([string] $FileName) {
       Start-Sleep -Seconds 10
     }
     Write-Host '  Close any open SharePoint tabs, and allow a few minutes before you send a test.'
+  }
+}
+
+function Find-Site([string] $Url) {
+  return Get-PnPTenantSite -Filter "Url -like '$Url'" | Where-Object { $_.Url.TrimEnd('/') -eq $Url -and $_.Status -in $null, 'Active' }
+}
+
+# Creates a communication site and waits for it, saying how it is going. (New-PnPSite waits up to 13 minutes in silence,
+# and doesn't pass on the reason if SharePoint gives up.)
+function New-Site([string] $Title, [string] $Url) {
+  $byHand = "Make it yourself: SharePoint admin center > Active sites > Create > Communication site, called '$Title', with the address $Url. Then run this again and it carries on from there."
+  $statusUrl = "/_api/SPSiteManager/status?url='$([Uri]::EscapeDataString($Url))'"
+  # An earlier run may have started it.
+  $site = Invoke-PnPSPRestMethod -Url $statusUrl
+  if ($site.SiteStatus -notin 1, 2) {
+    $language = (Get-PnPWeb -Includes Language).Language
+    $request = @{
+      Title = $Title; Url = $Url; Lcid = $(if ($language) { $language } else { 1033 }); WebTemplate = 'SITEPAGEPUBLISHING#0'
+      SiteDesignId = '00000000-0000-0000-0000-000000000000'; ShareByEmailEnabled = $false; Description = ''
+    }
+    $site = Invoke-PnPSPRestMethod -Method Post -Url '/_api/SPSiteManager/create' -Content (@{ request = $request } | ConvertTo-Json)
+  }
+  # 1 is still being made, 2 is ready, 3 is failed and 4 is that the address is taken.
+  for ($try = 1; $site.SiteStatus -ne 2; $try++) {
+    if ($site.SiteStatus -eq 4) { throw "SharePoint says $Url is already taken. Look for it in SharePoint admin center > Deleted sites. Restore it, or permanently delete it, then run this again." }
+    if ($site.SiteStatus -ne 1) { throw "SharePoint couldn't create $Url (status $($site.SiteStatus)). $($site.ErrorMessage) $byHand" }
+    if ($try -gt 90) { throw "SharePoint is still creating $Url after 15 minutes. It may finish by itself, so try again later. $byHand" }
+    if ($try % 6 -eq 0) { Write-Host "  Still being created by SharePoint ($($try / 6) min)..." }
+    Start-Sleep -Seconds 10
+    try {
+      $site = Invoke-PnPSPRestMethod -Url $statusUrl
+      # The status can stay at 1 after the site is ready, so look for the site itself too.
+      if ($site.SiteStatus -eq 1 -and (Find-Site $Url)) { break }
+    }
+    catch { Write-Verbose 'Asks again next time.' }
+  }
+  Write-Host '  Created.'
+}
+
+function Get-Everyone { return "c:0-.f|rolemanager|spo-grid-all-users/$(Get-PnPTenantId)" }
+
+function Test-Group([string] $Name) { return [bool] (Get-PnPGroup | Where-Object Title -eq $Name) }
+
+function Add-Staff([string] $Group, [string] $People) {
+  foreach ($person in ($People -split '[,;]' | ForEach-Object Trim | Where-Object { $_ })) {
+    Invoke-Optional "Staff: add $person to the $Group group on that team's site." {
+      Add-PnPGroupMember -LoginName $person -Group $Group
+      Write-Host "  Added $person to $Group"
+    }
+  }
+}
+
+# Everyone can read these lists, but only owners can change them.
+function Set-OwnersOnly([string] $ListId) {
+  Set-PnPList -Identity $ListId -BreakRoleInheritance -CopyRoleAssignments | Out-Null
+  try { Set-PnPListPermission -Identity $ListId -Group (Get-PnPGroup -AssociatedMemberGroup).Id -RemoveRole 'Edit' }
+  catch { Write-Verbose 'Members already have no edit access.' }
+}
+
+# Adds the columns that a list doesn't have yet, from their XML, and shows them all.
+function Add-Columns([string] $ListId, [System.Collections.IDictionary] $Columns) {
+  $existing = @(Get-PnPField -List $ListId | ForEach-Object InternalName)
+  $added = $false
+  foreach ($name in $Columns.Keys) {
+    if ($existing -contains $name) { continue }
+    $type, $label, $inside = $Columns[$name]
+    Add-PnPFieldFromXml -List $ListId -FieldXml "<Field Type=""$type"" Name=""$name"" StaticName=""$name"" DisplayName=""$label"" $(if ($type -eq 'Note') { 'NumLines="6" RichText="FALSE"' })>$inside</Field>" | Out-Null
+    $added = $true
+  }
+  if ($added) {
+    $view = Get-PnPView -List $ListId | Where-Object DefaultView | Select-Object -First 1
+    if ($view) { Set-PnPView -List $ListId -Identity $view.Id -Fields (@('LinkTitle') + @($Columns.Keys)) | Out-Null }
+  }
+}
+
+# Asks an optional question whose answer isn't kept for next time.
+function Read-Once([string] $Question, [string] $Pattern) {
+  while ($true) {
+    $answer = "$(Read-Host $Question)".Trim()
+    if (-not $answer -or $answer -match $Pattern) { return $answer }
+    Write-Host '  That does not look right. Please try again.' -ForegroundColor Yellow
   }
 }

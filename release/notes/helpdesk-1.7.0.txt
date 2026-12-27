@@ -1,3 +1,5 @@
+Insert Knowledge Base articles into replies and notes, if you have it. The request shows what was sent
+Start a new article from a request
 Requests no longer disappear for a while after the connection drops, and errors say why
 Requests show who raised them, if it was for someone else
 Replies go to everyone who is copied in, or just to one person if you choose

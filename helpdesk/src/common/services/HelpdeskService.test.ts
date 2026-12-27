@@ -8,7 +8,7 @@ import { cleanEmail, parsePerson, readEntry, type IServiceContext } from './Supp
 const SAM = { name: 'Sam Reid', email: 'sam@contoso.com', key: 'i:0#.f|membership|sam@contoso.com' };
 const REQUEST: IDeskRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', lastChangedByMe: false,
+  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', articles: [], lastChangedByMe: false,
   priority: 'High', reporter: SAM, newReply: true
 };
 
@@ -64,6 +64,18 @@ describe('HelpdeskService', () => {
     expect(mails).toEqual([expect.objectContaining({ to: 'sam@contoso.com', subject: '[IT Support #42] No picture' })]);
     expect(mails[0].text).toContain('Your request is resolved');
     expect(mails[0].text).toContain('?supportrequest=it-42');
+  });
+
+  it('sends an article as a link, and keeps it with the request once', async () => {
+    const { service, sent, mails } = setup([['items(42)', { OData__UIVersionString: '3.0' }]]);
+    const link = { title: 'Connect <to> Wi-Fi', url: 'https://contoso.sharepoint.com/sites/KnowledgeBase-it/SitePages/Wi-Fi.aspx?a=1&b=2' };
+    await service.applyChanges(REQUEST, { reply: `Try this:\n${link.title}: ${link.url}\nOr see https://contoso.com/help.` });
+    expect(mails[0].text).toContain('Try this:<br><a href="https://contoso.sharepoint.com/sites/KnowledgeBase-it/SitePages/Wi-Fi.aspx?a=1&amp;b=2"');
+    expect(mails[0].text).toContain('>Connect &lt;to&gt; Wi-Fi</a><br>Or see <a href="https://contoso.com/help"');
+    await service.linkArticles(REQUEST, [link]);
+    expect(JSON.parse(String(sent[1].body.Articles))).toEqual([link]);
+    await service.linkArticles({ ...REQUEST, articles: [link] }, [link]);
+    expect(sent).toHaveLength(2);
   });
 
   it('hands a reply back to the flow if the email fails', async () => {

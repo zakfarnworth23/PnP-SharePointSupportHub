@@ -1,4 +1,4 @@
-SUPPORT HUB 2.5.1
+SUPPORT HUB 2.6.0
 
 WHAT EACH FILE IS
   1 - READ ME FIRST              These instructions
