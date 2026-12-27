@@ -569,6 +569,7 @@ try {
 catch {
   $failed = $true
   Write-Host "`nSETUP STOPPED: $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host "This happened at: $($_.InvocationInfo.MyCommand) (line $($_.InvocationInfo.ScriptLineNumber))"
   Write-Host 'Nothing you already had was removed. Fix the problem and run the installer again; it carries on from where it was.'
   Write-Host "Details are in Files\setup-log.txt."
 }

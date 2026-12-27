@@ -167,7 +167,7 @@ try {
     $app.notes | ForEach-Object { Write-Host "  - $_" }
     $new += @{ Key = $key; App = $app }
   }
-  if ($installed.IsSetUp -and -not $installed.CanEmail) {
+  if ($installed.IsSetUp -and $installed.CanEmail -eq $false) {
     Write-Host "`nEmail has not been approved yet (Mail.Send), so no emails are being sent. Installing will put that right." -ForegroundColor Yellow
     # The Helpdesk's installer does it.
     if (@($new | ForEach-Object Key) -notcontains 'helpdesk') { $new += @{ Key = 'helpdesk'; App = $latest.apps.helpdesk } }
@@ -207,6 +207,7 @@ try {
 }
 catch {
   Write-Host "`nSTOPPED: $(Get-Reason $_)" -ForegroundColor Red
+  Write-Host "This happened at: $($_.InvocationInfo.MyCommand) (line $($_.InvocationInfo.ScriptLineNumber))"
 }
 finally {
   Clear-SignIn

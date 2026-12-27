@@ -308,8 +308,12 @@ function Clear-SignIn {
   try { Disconnect-PnPOnline -ClearPersistedLogin -WarningAction SilentlyContinue } catch { Write-Verbose 'Nothing to clear.' }
 }
 
+# True or false, or nothing if SharePoint won't say. On some tenants it only answers "Unknown Error".
 function Test-MailApproved([string] $Scope = 'Mail.Send') {
-  return [bool] (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains $Scope })
+  for ($try = 1; $try -le 2; $try++) {
+    try { return [bool] (Get-PnPTenantServicePrincipalPermissionGrants | Where-Object { "$($_.Scope)" -split '\s+' -contains $Scope }) }
+    catch { if ($try -eq 1) { Start-Sleep -Seconds 3 } }
+  }
 }
 
 # Lets the apps send email. Uploading an app asks SharePoint for this, but a new tenant can be slow to show the request, or
@@ -318,7 +322,9 @@ function Approve-Mail([string] $FileName) {
   $manual = 'Email permission: SharePoint admin center > Advanced > API access, then approve Mail.Send and Mail.Send.Shared. If they are not there, run this again.'
   Invoke-Optional $manual {
     Connect-Site $adminUrl
-    $wanted = @('Mail.Send', 'Mail.Send.Shared' | Where-Object { -not (Test-MailApproved $_) })
+    $known = @{}
+    foreach ($scope in 'Mail.Send', 'Mail.Send.Shared') { $known[$scope] = Test-MailApproved $scope }
+    $wanted = @('Mail.Send', 'Mail.Send.Shared' | Where-Object { -not $known[$_] })
     if (-not $wanted) { Write-Host '  Already approved.'; return }
     Write-Host '  Mail.Send lets the apps send email as the person signed in. Without it, no emails are sent.'
     Write-Host '  Mail.Send.Shared lets staff send from their team''s address, but only if Exchange allows them to.'
@@ -336,6 +342,8 @@ function Approve-Mail([string] $FileName) {
         }
       }
       if (-not $wanted) { break }
+      # Nothing is waiting to be approved, so it probably has been already.
+      if ($wanted | Where-Object { $null -eq $known[$_] }) { throw "SharePoint won't say whether $($wanted -join ' and ') is approved, so check it." }
       if ($try -ge 24) { throw "SharePoint is not showing the request for $($wanted -join ' and ')." }
       if ($try -eq 1) { Write-Host '  Waiting for SharePoint to show the request. This can take a few minutes...' }
       if ($try -eq 6) {
