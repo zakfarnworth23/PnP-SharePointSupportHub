@@ -72,9 +72,7 @@ writeFileSync(join(site, command), windows(fill('support-hub.cmd')));
 writeFileSync(join(site, 'latest.json'), JSON.stringify({ channel, released: new Date().toISOString(), apps: released }, undefined, 2));
 
 for (const flow of FLOWS) { copyFileSync(join(root, flow.from), join(site, flow.file)); }
-copyFileSync(join(root, 'release/flows.js'), join(site, 'flows.js'));
-copyFileSync(join(root, 'node_modules/fflate/esm/browser.js'), join(site, 'fflate.js'));
-const flowData = f => `data-file="${f.file}" data-save="${f.save}"${f.mailbox ? ` data-needs="${f.mailbox}"` : ''}`;
+const flowLink = f => `<li><a href="/${f.file}">${f.name}</a>: ${f.summary}</li>`;
 
 const line = `irm ${baseUrl}/install.ps1 | iex`;
 writeFileSync(join(site, 'index.html'), page(`Support Hub releases${live ? '' : ' (test)'}`, `<h1>Support Hub releases</h1>
@@ -90,17 +88,11 @@ ${live ? '' : `<p class="test">These are test versions, and they install on whic
 </section>
 <section>
 <h2>Power Automate flows</h2>
-<p>These put people’s email replies into the Helpdesk conversation. You need one for each team. Type your details and the downloads are filled in, ready to import. Your details stay in this browser.</p>
-<form id="flow-form">
-<label for="site">Support Hub site</label><input id="site" name="site" placeholder="https://contoso.sharepoint.com/sites/SupportHub" autocomplete="off">
-<label for="it">IT Support mailbox</label><input id="it" name="it" type="email" autocomplete="off">
-<label for="siteTeam">Site Team mailbox</label><input id="siteTeam" name="siteTeam" type="email" autocomplete="off">
-<p class="buttons">${FLOWS.filter(f => f.main).map(f => `<button class="button" type="button" ${flowData(f)}>${f.name}</button>`).join('')}</p>
-<p id="flow-status" role="status"></p>
-<details><summary>Other flows, which most people don’t need</summary><ul>${FLOWS.filter(f => !f.main).map(f => `<li><button class="link" type="button" ${flowData(f)}>${f.name}</button>, ${f.summary}</li>`).join('')}</ul></details>
-</form>
-<p>To import one: <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). Pick your connections, import it, then turn it on. Use an account that can open the mailbox and is an owner of the site.</p>
-<p>If you have more than one site, or a team’s list is on another SharePoint site, use the ones the installer makes instead. They are in Documents, Support Hub, your tenant’s name, then the Flows folder for each app.</p>
+<p>You need the first two, one for each team.</p>
+<ul>${FLOWS.filter(f => f.main).map(flowLink).join('')}</ul>
+<p>Most people don’t need these:</p>
+<ul>${FLOWS.filter(f => !f.main).map(flowLink).join('')}</ul>
+<p>Go to <a href="https://make.powerautomate.com">make.powerautomate.com</a>, then My flows, Import, Import Package (Legacy). After importing one, edit it: choose your own Support Hub site wherever it says YOURTENANT, and your mailbox where it says YOURMAILBOX. In the send emails ones, choose the list too. Then save it and turn it on.</p>
 </section>
 ${APPS.map(app => [app, released[app.key]]).map(([app, r]) => `<section>
 <h2>${r.name} ${r.version}</h2>
@@ -117,6 +109,5 @@ document.getElementById('copy').onclick = function () {
     setTimeout(function () { button.textContent = 'Copy'; }, 2000);
   });
 };
-</script>
-<script type="module" src="/flows.js"></script>`));
+</script>`));
 console.log(`Made the ${channel} site for ${baseUrl}: ${Object.keys(files).join(', ')}`);

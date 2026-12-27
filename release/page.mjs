@@ -14,7 +14,7 @@ p{margin:8px 0;color:var(--sub)}section{padding:24px 0;border-top:1px solid var(
 .button{display:inline-block;padding:8px 20px;font:inherit;font-weight:600;text-decoration:none;color:var(--on);background:var(--accent);border:0;border-radius:2px;cursor:pointer}
 .line{display:flex;align-items:flex-start;gap:8px;margin:8px 0}.line code{flex:1;min-width:0;padding:8px 12px;overflow-wrap:anywhere;font:14px/24px Consolas,monospace;background:var(--tint);border:1px solid var(--line);border-radius:2px}
 label{display:block;margin:24px 0 4px;font-weight:600}input{display:block;width:100%;max-width:320px;margin-bottom:16px;padding:8px 12px;font:inherit;color:var(--text);background:var(--page);border:1px solid var(--field);border-radius:2px}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.bad{color:var(--bad)}.test{overflow-wrap:anywhere;padding:12px 16px;color:#7a4100;background:#fdebcf;border-radius:4px}.test a{color:inherit}#flow-form input{max-width:none;margin-bottom:0}#flow-form label{margin-top:16px}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 8px}.link{padding:0;font:inherit;color:var(--accent);background:none;border:0;text-decoration:underline;cursor:pointer}summary{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.bad{color:var(--bad)}.test{overflow-wrap:anywhere;padding:12px 16px;color:#7a4100;background:#fdebcf;border-radius:4px}.test a{color:inherit}
 </style>
 </head>
 <body>

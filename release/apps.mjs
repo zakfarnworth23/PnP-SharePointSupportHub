@@ -9,16 +9,15 @@ export const SITES = {
   test: 'https://releases.stage.pnp.supporthub.farnworth.org.uk'
 };
 
-/** The flows on the releases page, which fills them in. The ones the apps can do without are in a section of their own. */
+/** The flows on the releases page. The installers make copies that are filled in for the person's own sites. */
 export const FLOWS = ['IT Support', 'Site Team'].flatMap(team => {
   const id = team.replace(' ', '-');
-  const mailbox = team === 'IT Support' ? 'it' : 'siteTeam';
   return [
-    { name: `${team}: receive replies`, main: true, mailbox, save: `${team} - receive replies.zip`,
-      from: `helpdesk/flow/${id}-Email-Replies-shared.zip`, file: `${id}-receive-replies-shared.zip` },
-    { name: `${team}: receive replies, own mailbox`, summary: 'if the team’s address is one person’s own mailbox. Use it instead of the one above, not as well', save: `${team} - receive replies.zip`,
-      from: `helpdesk/flow/${id}-Email-Replies-own.zip`, file: `${id}-receive-replies-own.zip` },
-    { name: `${team}: send emails`, summary: 'if people change requests in the SharePoint list instead of the Helpdesk. After importing it, open it and choose the list', save: `${team} - send emails.zip`,
+    { name: `${team}: receive replies`, main: true, summary: 'puts people’s email replies into the Helpdesk conversation, from the team’s shared mailbox',
+      from: `helpdesk/flow/${id}-Email-Replies-shared.zip`, file: `${id}-receive-replies.zip` },
+    { name: `${team}: receive replies, own mailbox`, summary: 'use this instead if the team’s address is one person’s own mailbox',
+      from: `helpdesk/flow/${id}-Email-Replies-own.zip`, file: `${id}-receive-replies-own-mailbox.zip` },
+    { name: `${team}: send emails`, summary: 'only needed if people change requests in the SharePoint list instead of the Helpdesk',
       from: `panel/flow/${id}-Email-Users.zip`, file: `${id}-send-emails.zip` }
   ];
 });
