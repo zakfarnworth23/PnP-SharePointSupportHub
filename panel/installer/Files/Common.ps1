@@ -399,7 +399,9 @@ function New-Site([string] $Title, [string] $Url) {
       Title = $Title; Url = $Url; Lcid = $(if ($language) { $language } else { 1033 }); WebTemplate = 'SITEPAGEPUBLISHING#0'
       SiteDesignId = '00000000-0000-0000-0000-000000000000'; ShareByEmailEnabled = $false; Description = ''
     }
-    $site = Invoke-PnPSPRestMethod -Method Post -Url '/_api/SPSiteManager/create' -Content (@{ request = $request } | ConvertTo-Json)
+    # [string] matters: PnP sends the wrong thing for text that comes straight from ConvertTo-Json.
+    $body = [string] (@{ request = $request } | ConvertTo-Json)
+    $site = Invoke-PnPSPRestMethod -Method Post -Url '/_api/SPSiteManager/create' -Content $body
   }
   # 1 is still being made, 2 is ready, 3 is failed and 4 is that the address is taken.
   for ($try = 1; $site.SiteStatus -ne 2; $try++) {
