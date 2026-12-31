@@ -13,6 +13,7 @@ import {
   isAudioVisual,
   ONLY_SITE,
   OPEN_REQUEST,
+  OPEN_TEAM,
   RESOLVED,
   siteName,
   TEAMS,
@@ -386,6 +387,10 @@ export class SupportHubService implements ISupportHubService {
 
   public getKnowledge(): IKnowledgeService | undefined {
     return this._knowledge?.service;
+  }
+
+  public getPanelUrl({ team, request }: { team?: TeamKey; request?: string }): string {
+    return `${this._siteUrl}${request ? `?${OPEN_REQUEST}=${encodeURIComponent(request)}` : team ? `?${OPEN_TEAM}=${team}` : ''}`;
   }
 
   public getListUrl(team: TeamKey): string {
@@ -842,7 +847,7 @@ export class SupportHubService implements ISupportHubService {
 
   /** For the person who sent it: the Support Hub site, where the side panel opens at their request. */
   protected _personLink(request: IRequestRef): string {
-    return `${this._siteUrl}?${OPEN_REQUEST}=${encodeURIComponent(requestKey(request))}`;
+    return this.getPanelUrl({ request: requestKey(request) });
   }
 
   protected _itemUrl({ team, site, id }: IRequestRef): string {

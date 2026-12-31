@@ -13,6 +13,7 @@ beforeEach(() => { process.env.RELEASES_PASSWORD = PASSWORD; });
 test('only the install scripts are open', async () => {
   assert(allowed(await ask('/install.ps1')));
   assert(allowed(await ask('/knowledge-base.ps1')));
+  assert(allowed(await ask('/intranet-cards.ps1')));
   for (const path of ['/', '/index.html', '/latest.json', '/Update.ps1', '/a.zip', '/install.ps1/', '//install.ps1', '/INSTALL.ps1', '/knowledge-base.ps1/x', '/Knowledge-Base.cmd', '/x/../latest.json', '/sign-in']) {
     const response = await ask(path);
     assert.equal(response.status, 401, path);

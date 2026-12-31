@@ -26,6 +26,14 @@ knowledge/release/
 knowledge/.heft/
 knowledge/jest-output/
 knowledge/sharepoint/solution/
+cards/lib/
+cards/lib-*/
+cards/temp/
+cards/dist/
+cards/release/
+cards/.heft/
+cards/jest-output/
+cards/sharepoint/solution/
 # Made on the PC that runs an installer. They hold your own addresses.
 answers.json
 setup-log.txt

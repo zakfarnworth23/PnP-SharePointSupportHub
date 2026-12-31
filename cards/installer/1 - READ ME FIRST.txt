@@ -1,0 +1,38 @@
+SUPPORT HUB INTRANET CARDS 1.0.0
+
+Cards for any SharePoint page that show people something worth clicking: a reply to
+their request, a service that isn't working, or a help article. They are optional,
+and need the Support Hub. The two article cards need the Knowledge Base.
+
+WHAT EACH FILE IS
+  1 - READ ME FIRST                        These instructions
+  2 - INSTALL OR UPDATE (double-click me)  Installs it, or puts a newer version on
+  Files                                    Used by the installer. Leave it alone
+
+INSTALL
+  Right-click the zip and choose Extract All, then double-click file 2. Sign in as
+  a Global Administrator when a browser window opens. It can open behind others.
+
+ADD A CARD TO A PAGE
+  Edit the page, choose + where you want it, and search for Support:. There are seven:
+    My requests             each person's own, with the latest reply
+    Service status          what's working and what isn't
+    Help article            one article, with its picture
+    Popular help articles   the ones people read most
+    IT Support, Site Team   open the form
+    Helpdesk                what's waiting. Only IT and the Site Team see it
+  Choose the pencil on a card to change its size or heading, or to pick an article.
+  A card with nothing to show is hidden, and says why while you edit the page.
+
+SERVICE STATUS
+  In the Helpdesk, choose Service status. IT staff can say what's working, add a
+  message, and add or remove services.
+
+HOW SOON TEAMS USUALLY ANSWER
+  The IT Support and Site Team cards can say this. It comes from the time of the first
+  answer in the Helpdesk over the last 60 days. It shows once a team has answered 10
+  requests with this version, and you can turn it off on each card.
+
+IF THE INSTALLER STOPS
+  Nothing you already had is removed. Fix what the message says and run it again.
+  Details are in Files\setup-log.txt.

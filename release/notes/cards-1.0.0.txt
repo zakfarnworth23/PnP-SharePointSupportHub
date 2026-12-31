@@ -1,0 +1,5 @@
+Seven cards for any SharePoint page: My requests, Service status, Help article, Popular help articles, IT Support, Site Team and Helpdesk
+They show live information, such as who replied and what they said, and open at the right place
+Three sizes, and you can change the heading or choose the article
+IT staff update the service status in the Helpdesk
+Shows how soon each team usually answers, once there are enough requests to be fair

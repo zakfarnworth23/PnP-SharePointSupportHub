@@ -73,25 +73,40 @@ export interface IArticleLink {
   url: string;
 }
 
+/** How many people said that an article did and didn't help. */
+export interface IHelped {
+  yes: number;
+  no: number;
+}
+
 export interface IKnowledgeService {
   /** The areas that this user can open. */
   getAreas(): Promise<IArea[]>;
   /** The articles in an area, not including templates. */
   getArticles(area: IArea, useCache?: boolean): Promise<IArticle[]>;
   getTopics(area: IArea): Promise<ITopic[]>;
+  /** What SharePoint keeps for the page. */
+  getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }>;
+  /** Addresses of the articles that are read the most, if SharePoint knows. */
+  getMostRead(area: IArea): Promise<string[]>;
+  /** By the article's number. It's brought up to date when someone who writes articles opens the Knowledge Base. */
+  getHelped(area: IArea): Promise<Record<number, IHelped>>;
   /** The portal, optionally at an area, a topic or a new article. */
   getPortalUrl(values?: Record<string, string>): string;
 }
 
-/** Asks the side panel, if it's on the page, to open a team's form. It sets handled on the event's detail. */
+/** Asks the side panel, if it's on the page, to open at a team's form, at a request, or at its home page. It sets handled on the event's detail. */
 export const OPEN_PANEL_EVENT: string = 'support-hub-open';
 export interface IOpenPanel {
-  team: TeamKey;
+  team?: TeamKey;
+  /** From requestKey. */
+  request?: string;
+  home?: boolean;
   handled?: boolean;
 }
 
-export function openPanel(team: TeamKey): boolean {
-  const detail: IOpenPanel = { team };
+export function openPanel(target: Omit<IOpenPanel, 'handled'>): boolean {
+  const detail: IOpenPanel = { ...target };
   window.dispatchEvent(new CustomEvent(OPEN_PANEL_EVENT, { detail }));
   return !!detail.handled;
 }

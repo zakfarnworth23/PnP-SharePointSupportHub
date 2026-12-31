@@ -141,6 +141,10 @@ function Add-EmailColumns([string] $ListId) {
   foreach ($name in 'OnBehalfOf', 'RaisedBy') {
     if ($columns -notcontains $name) { Add-PnPField -List $ListId -DisplayName $name -InternalName $name -Type Text | Out-Null }
   }
+  # When the team first answered, for the times on the intranet cards.
+  if ($columns -notcontains 'FirstReply') {
+    Add-PnPFieldFromXml -List $ListId -FieldXml '<Field Type="DateTime" Name="FirstReply" StaticName="FirstReply" DisplayName="First answered" Format="DateTime" />' | Out-Null
+  }
   Set-PnPField -List $ListId -Identity 'ConversationId' -Values @{ Indexed = $true } | Out-Null
 }
 

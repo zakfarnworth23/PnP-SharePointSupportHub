@@ -1,6 +1,7 @@
 import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import { isColour } from '../theme';
-import { shorten, type ArticleStatus, type IArea, type IArticle, type IKnowledgeService, type ITopic } from './IKnowledgeService';
+import { shorten, type ArticleStatus, type IArea, type IArticle, type IHelped, type IKnowledgeService, type ITopic } from './IKnowledgeService';
+import { quoted, SharePointClient } from './sharePoint';
 import type { IServiceContext } from './SupportHubService';
 
 export const DEFAULT_PORTAL_URL: string = '/sites/KnowledgeBase';
@@ -8,6 +9,7 @@ const PORTAL_PAGE: string = 'SitePages/Help.aspx';
 const AREAS_PATH: string = 'Lists/KnowledgeAreas';
 const TOPICS_PATH: string = 'Lists/KnowledgeTopics';
 const PAGES_PATH: string = 'SitePages';
+const HELPED_PATH: string = 'Lists/ArticleFigures';
 const CACHE_MS: number = 5 * 60 * 1000;
 
 const CAN_ADD: number = 0x2;
@@ -60,13 +62,14 @@ export function readStatus(version: string, moderation: number | undefined): Art
 }
 
 /** Reads the Knowledge Base for all three apps. */
-export class KnowledgeService implements IKnowledgeService {
+export class KnowledgeService extends SharePointClient implements IKnowledgeService {
   protected readonly _portalUrl: string;
   private _areas: { at: number; loading: Promise<IArea[]> } | undefined;
   private readonly _articles: Record<string, { at: number; loading: Promise<IArticle[]> }> = {};
 
-  public constructor(protected readonly _context: IServiceContext, portalUrl?: string) {
-    this._portalUrl = new URL(portalUrl || DEFAULT_PORTAL_URL, _context.pageContext.web.absoluteUrl).href.replace(/\/SitePages\/.*$/i, '').replace(/\/+$/, '');
+  public constructor(context: IServiceContext, portalUrl?: string) {
+    super(context);
+    this._portalUrl = new URL(portalUrl || DEFAULT_PORTAL_URL, context.pageContext.web.absoluteUrl).href.replace(/\/SitePages\/.*$/i, '').replace(/\/+$/, '');
   }
 
   public getPortalUrl(values: Record<string, string> = {}): string {
@@ -99,6 +102,24 @@ export class KnowledgeService implements IKnowledgeService {
     );
     return data.value.filter(row => row.Title).sort((a, b) => (a.SortOrder ?? 999) - (b.SortOrder ?? 999) || a.Id - b.Id)
       .map(row => ({ id: row.Id, name: row.Title!, description: row.About || '' }));
+  }
+
+  public async getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }> {
+    const page = await this._get<{ Title?: string; CanvasContent1?: string }>(`${area.siteUrl}/_api/sitepages/pages(${article.id})`);
+    return { title: page.Title || article.title, canvas: page.CanvasContent1 || '' };
+  }
+
+  public getMostRead(area: IArea): Promise<string[]> {
+    return this._search(area, '', '&sortlist=%27ViewsLifeTime:descending%27');
+  }
+
+  public async getHelped(area: IArea): Promise<Record<number, IHelped>> {
+    const response: SPHttpClientResponse = await this._context.spHttpClient.get(`${this._list(area.siteUrl, HELPED_PATH)}/items?$select=Figures&$top=1`, SPHttpClient.configurations.v1);
+    if (response.status === 404) {
+      return {};
+    }
+    const row = (await this._read<{ value: { Figures?: string }[] }>(response)).value[0];
+    return row?.Figures ? JSON.parse(row.Figures) : {};
   }
 
   protected _forgetAreas(): void {
@@ -180,6 +201,19 @@ export class KnowledgeService implements IKnowledgeService {
     });
   }
 
+  /** The addresses of pages that SharePoint's search finds. It only gives people what they can open. */
+  protected async _search(area: IArea, words: string, more: string): Promise<string[]> {
+    interface IRow { Cells: { Key: string; Value: string }[] }
+    const query: string = `${words}Path:"${area.siteUrl}/${PAGES_PATH}" FileExtension:aspx`;
+    const response: SPHttpClientResponse = await this._context.spHttpClient.get(
+      `${area.siteUrl}/_api/search/query?querytext=${quoted(query)}&selectproperties=%27Path%27&rowlimit=30&trimduplicates=false${more}`,
+      SPHttpClient.configurations.v1, { headers: { 'odata-version': '3.0', accept: 'application/json;odata=nometadata' } }
+    );
+    const data = await this._read<{ PrimaryQueryResult?: { RelevantResults?: { Table?: { Rows?: IRow[] } } } }>(response);
+    return (data.PrimaryQueryResult?.RelevantResults?.Table?.Rows || [])
+      .map(row => row.Cells.filter(cell => cell.Key === 'Path')[0]?.Value || '').filter(Boolean);
+  }
+
   /** Every page in the area's library, including templates. */
   protected async _loadPages(area: IArea): Promise<IPageItem[]> {
     const status: string = area.needsApproval && (area.canWrite || area.canApprove) ? ',OData__ModerationStatus' : '';
@@ -193,34 +227,6 @@ export class KnowledgeService implements IKnowledgeService {
     }
     return items;
   }
-
-  /** By address, which stays the same if someone renames the list. */
-  protected _list(siteUrl: string, path: string): string {
-    return `${siteUrl}/_api/web/GetList('${encodeURI(`${new URL(siteUrl).pathname.replace(/\/$/, '')}/${path}`)}')`;
-  }
-
-  protected async _get<T>(url: string): Promise<T> {
-    return this._read<T>(await this._context.spHttpClient.get(url, SPHttpClient.configurations.v1));
-  }
-
-  protected async _post<T = void>(url: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
-    const response: SPHttpClientResponse = await this._context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
-      ...(headers && { headers }), ...(body !== undefined && { body: JSON.stringify(body) })
-    });
-    return this._read<T>(response);
-  }
-
-  protected async _read<T>(response: SPHttpClientResponse): Promise<T> {
-    const text: string = await response.text();
-    let data: { 'odata.error'?: { message?: { value?: string } }; error?: { message?: string | { value?: string } } } | undefined;
-    try { data = text ? JSON.parse(text) : undefined; } catch { data = undefined; }
-    if (!response.ok) {
-      const message = data?.['odata.error']?.message || data?.error?.message;
-      const reason: string = (typeof message === 'string' ? message : message?.value) || '';
-      throw new Error(`SharePoint returned ${response.status} ${response.statusText}${reason && `: ${reason}`}`);
-    }
-    return data as T;
-  }
 }
 
-export { AREAS_PATH, PAGES_PATH, TOPICS_PATH };
+export { AREAS_PATH, HELPED_PATH, PAGES_PATH, TOPICS_PATH };

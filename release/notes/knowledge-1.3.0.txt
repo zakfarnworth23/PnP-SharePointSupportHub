@@ -1,3 +1,4 @@
+The Intranet Cards can show how many people an article helped
 Text sits beside a picture when it does in the editor
 No more big gaps around pictures
 Pictures keep the size, position, caption and link you gave them in the editor

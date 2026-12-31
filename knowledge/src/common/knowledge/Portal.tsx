@@ -119,6 +119,8 @@ export const Portal: React.FC<IPortalProps> = ({ service, hub: hubService, userN
     if (area) { service.getMostRead(area).then(found => { if (latestArea.current === area.key) { setMostRead(found); } }, () => undefined); }
   }, [service, area, load]);
   usePolling(load, REFRESH_MS, !!area);
+  // For the intranet cards, which readers see. Once for each visit is often enough.
+  React.useEffect(() => { if (area?.canWrite) { service.publishVotes(area).catch(() => undefined); } }, [service, area?.key]);
 
   React.useEffect(() => { if (area) { writeAddress(area.key, place); } }, [area?.key, place]);
   React.useEffect(() => {

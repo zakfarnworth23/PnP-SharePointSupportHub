@@ -1,10 +1,10 @@
-import { SPHttpClient, type SPHttpClientResponse } from '@microsoft/sp-http';
 import { createHubTheme, isColour } from '../theme';
 import { buildEmail, LOGO_ID } from './emails';
 import { loadLogo } from './logo';
 import { searchWords, type IArea, type IArticle, type IKnowledgeService } from './IKnowledgeService';
 import { DEFAULT_SETTINGS, type IHubSettings, type IPerson, type ISupportHubService } from './ISupportHubService';
-import { AREAS_PATH, isTemplate, KnowledgeService, PAGES_PATH, TOPICS_PATH } from './KnowledgeService';
+import { AREAS_PATH, HELPED_PATH, isTemplate, KnowledgeService, PAGES_PATH, TOPICS_PATH } from './KnowledgeService';
+import { quoted } from './sharePoint';
 import { explainMailError, httpsUrl, SupportHubService, type IServiceContext } from './SupportHubService';
 
 const SETTINGS_PATH: string = 'Lists/KnowledgeSettings';
@@ -35,8 +35,6 @@ export type AreaLook = Pick<IArea, 'name' | 'welcome' | 'intro' | 'colour' | 'co
 
 export interface IKnowledgeAdminService extends IKnowledgeService {
   getTemplates(area: IArea): Promise<{ id: number; name: string }[]>;
-  /** What SharePoint keeps for the page. Read it with readContent. */
-  getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }>;
   /** Makes a draft from a template, and returns the address to edit it at. */
   createArticle(area: IArea, article: INewArticle): Promise<string>;
   /** Publishes it, or sends it for approval if the area needs that. Returns a message if something needs saying. */
@@ -58,8 +56,8 @@ export interface IKnowledgeAdminService extends IKnowledgeService {
   vote(area: IArea, article: IArticle, helped: boolean): Promise<void>;
   /** For each article's number, how many people said yes and no. */
   getVotes(area: IArea): Promise<Record<number, { yes: number; no: number }>>;
-  /** Addresses of the articles that are read the most, if SharePoint knows. */
-  getMostRead(area: IArea): Promise<string[]>;
+  /** Lets readers see how many people an article helped, which they can't count for themselves. */
+  publishVotes(area: IArea): Promise<void>;
   /** Articles with the words anywhere in them, from SharePoint's own search. */
   searchInside(area: IArea, text: string): Promise<string[]>;
   getSharePointUrl(area: IArea, what: 'topics' | 'articles' | 'templates' | 'areas'): string;
@@ -98,7 +96,6 @@ export class PortalHub extends SupportHubService {
   }
 }
 
-const quoted = (text: string): string => encodeURIComponent(`'${text.replace(/'/g, "''")}'`);
 
 export class KnowledgeAdminService extends KnowledgeService implements IKnowledgeAdminService {
   public readonly hub: ISupportHubService;
@@ -114,11 +111,6 @@ export class KnowledgeAdminService extends KnowledgeService implements IKnowledg
   public async getTemplates(area: IArea): Promise<{ id: number; name: string }[]> {
     return (await this._loadPages(area)).filter(isTemplate).map(page => ({ id: page.Id, name: page.Title || page.FileLeafRef.replace(/\.aspx$/i, '') }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  public async getContent(area: IArea, article: IArticle): Promise<{ title: string; canvas: string }> {
-    const page = await this._get<{ Title?: string; CanvasContent1?: string }>(`${area.siteUrl}/_api/sitepages/pages(${article.id})`);
-    return { title: page.Title || article.title, canvas: page.CanvasContent1 || '' };
   }
 
   public async createArticle(area: IArea, { title, topicId, templateId }: INewArticle): Promise<string> {
@@ -230,8 +222,15 @@ export class KnowledgeAdminService extends KnowledgeService implements IKnowledg
     return votes;
   }
 
-  public getMostRead(area: IArea): Promise<string[]> {
-    return this._search(area, '', '&sortlist=%27ViewsLifeTime:descending%27');
+  public async publishVotes(area: IArea): Promise<void> {
+    const votes: string = JSON.stringify(await this.getVotes(area));
+    const list: string = this._list(area.siteUrl, HELPED_PATH);
+    const row = (await this._get<{ value: { Id: number; Figures?: string }[] }>(`${list}/items?$select=Id,Figures&$top=1`)).value[0];
+    if (!row) {
+      await this._post(`${list}/items`, { Title: 'Votes', Figures: votes });
+    } else if (row.Figures !== votes) {
+      await this._merge(`${list}/items(${row.Id})`, { Figures: votes });
+    }
   }
 
   public searchInside(area: IArea, text: string): Promise<string[]> {
@@ -340,19 +339,6 @@ export class KnowledgeAdminService extends KnowledgeService implements IKnowledg
     }
   }
 
-  /** The addresses of pages that SharePoint's search finds. It only gives people what they can open. */
-  private async _search(area: IArea, words: string, more: string): Promise<string[]> {
-    interface IRow { Cells: { Key: string; Value: string }[] }
-    const query: string = `${words}Path:"${area.siteUrl}/${PAGES_PATH}" FileExtension:aspx`;
-    const response: SPHttpClientResponse = await this._context.spHttpClient.get(
-      `${area.siteUrl}/_api/search/query?querytext=${quoted(query)}&selectproperties=%27Path%27&rowlimit=30&trimduplicates=false${more}`,
-      SPHttpClient.configurations.v1, { headers: { 'odata-version': '3.0', accept: 'application/json;odata=nometadata' } }
-    );
-    const data = await this._read<{ PrimaryQueryResult?: { RelevantResults?: { Table?: { Rows?: IRow[] } } } }>(response);
-    return (data.PrimaryQueryResult?.RelevantResults?.Table?.Rows || [])
-      .map(row => row.Cells.filter(cell => cell.Key === 'Path')[0]?.Value || '').filter(Boolean);
-  }
-
   private _group(area: IArea, role: AreaRole): string {
     return `${area.siteUrl}/_api/web/sitegroups/getbyname('${encodeURIComponent(`${area.setUpAs} ${role}`.replace(/'/g, "''"))}')`;
   }
@@ -370,10 +356,6 @@ export class KnowledgeAdminService extends KnowledgeService implements IKnowledg
 
   private _userName(): string {
     return this._context.pageContext.user?.displayName || 'Someone';
-  }
-
-  private _merge(url: string, fields: Record<string, unknown>): Promise<void> {
-    return this._post(url, fields, { 'X-HTTP-Method': 'MERGE', 'IF-MATCH': '*' });
   }
 }
 

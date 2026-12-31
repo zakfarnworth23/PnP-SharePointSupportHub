@@ -1,13 +1,15 @@
 export const APPS = [
   { key: 'panel', folder: 'panel', name: 'Support Hub Panel', package: 'support-hub.sppkg', product: 'hub', summary: 'The Support tab that all staff use' },
   { key: 'helpdesk', folder: 'helpdesk', name: 'Support Hub Helpdesk', package: 'support-hub-helpdesk.sppkg', product: 'hub', summary: 'The full page where the teams manage requests' },
-  { key: 'knowledge', folder: 'knowledge', name: 'Support Hub Knowledge Base', package: 'support-hub-knowledge.sppkg', product: 'knowledge', summary: 'Help articles that people can search, with templates and approvals' }
+  { key: 'knowledge', folder: 'knowledge', name: 'Support Hub Knowledge Base', package: 'support-hub-knowledge.sppkg', product: 'knowledge', summary: 'Help articles that people can search, with templates and approvals' },
+  { key: 'cards', folder: 'cards', name: 'Support Hub Intranet Cards', package: 'support-hub-cards.sppkg', product: 'cards', summary: 'Cards for your intranet that show requests, help articles and service status' }
 ];
 
 /** What can be installed on its own. Each has its own script and file to double-click. */
 export const PRODUCTS = [
   { key: 'hub', name: 'Support Hub', script: 'install.ps1', command: 'Support-Hub' },
-  { key: 'knowledge', name: 'Knowledge Base', script: 'knowledge-base.ps1', command: 'Knowledge-Base' }
+  { key: 'knowledge', name: 'Knowledge Base', script: 'knowledge-base.ps1', command: 'Knowledge-Base' },
+  { key: 'cards', name: 'Intranet Cards', script: 'intranet-cards.ps1', command: 'Intranet-Cards' }
 ];
 
 /** Where each branch is published. The downloads have the address written into them, so change it here if it moves. */

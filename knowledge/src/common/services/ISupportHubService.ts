@@ -206,6 +206,8 @@ export interface ISupportHubService {
   uploadLogo(file: File): Promise<string>;
   /** The Knowledge Base, if it's installed. Read the settings first. */
   getKnowledge(): IKnowledgeService | undefined;
+  /** The Support Hub site, where the side panel opens at a request or a team's form. For when it isn't on this page. */
+  getPanelUrl(target: { team?: TeamKey; request?: string }): string;
   getListUrl(team: TeamKey): string;
   /** The lists that owners edit to change the sites and the emails. */
   getHubListUrl(list: 'sites' | 'emails'): string;
@@ -235,6 +237,8 @@ export interface ISupportHubService {
 
 /** In an address, opens the side panel at one of the user's requests. */
 export const OPEN_REQUEST: string = 'supportrequest';
+/** The same, at a team's form. */
+export const OPEN_TEAM: string = 'supportteam';
 export const IN_PROGRESS: string = 'In progress';
 export const WAITING: string = 'Waiting for reply';
 export const RESOLVED: string = 'Resolved';

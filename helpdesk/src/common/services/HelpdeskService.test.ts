@@ -8,7 +8,7 @@ import { cleanEmail, parsePerson, readEntry, type IServiceContext } from './Supp
 const SAM = { name: 'Sam Reid', email: 'sam@contoso.com', key: 'i:0#.f|membership|sam@contoso.com' };
 const REQUEST: IDeskRequest = {
   team: 'it', site: '', id: 42, subject: 'No picture', status: 'New', created: '2026-01-01T00:00:00Z', modified: '2026-01-01T00:00:00Z',
-  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', articles: [], lastChangedByMe: false,
+  location: 'Room 7', category: 'Audio Visual', equipment: 'Projector', description: 'Blank', cc: [], raisedBy: '', articles: [], unanswered: false, lastChangedByMe: false,
   priority: 'High', reporter: SAM, newReply: true
 };
 
@@ -76,6 +76,14 @@ describe('HelpdeskService', () => {
     expect(JSON.parse(String(sent[1].body.Articles))).toEqual([link]);
     await service.linkArticles({ ...REQUEST, articles: [link] }, [link]);
     expect(sent).toHaveLength(2);
+  });
+
+  it('keeps the time of the first answer, but only the first', async () => {
+    const { service, sent } = setup([['items(42)', { OData__UIVersionString: '3.0' }]]);
+    await service.applyChanges({ ...REQUEST, unanswered: true }, { reply: 'Hello' });
+    await service.applyChanges({ ...REQUEST, unanswered: true }, { priority: 'Low' });
+    await service.applyChanges({ ...REQUEST, unanswered: false }, { reply: 'Again' });
+    expect(sent.map(s => !!s.body.FirstReply)).toEqual([true, false, false]);
   });
 
   it('hands a reply back to the flow if the email fails', async () => {

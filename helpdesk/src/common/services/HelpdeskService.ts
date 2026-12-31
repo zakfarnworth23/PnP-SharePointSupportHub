@@ -5,6 +5,7 @@ import {
   explainLoadError, isAudioVisual, RESOLVED, TEAMS, type IPerson, type IRequestRef, type ISite, type ISupportHubService, type ISupportRequest, type ITeam, type ITrackedRequest,
   type TeamKey
 } from './ISupportHubService';
+import { typicalTime, type ITypicalTime } from './serviceStatus';
 import { byReporter, parsePerson, readCc, readEntry, signInAddress, SupportHubService, type IItemVersion } from './SupportHubService';
 
 export type { IPerson } from './ISupportHubService';
@@ -21,6 +22,8 @@ export interface IDeskRequest extends ITrackedRequest {
   assignedTo?: { id: number; name: string };
   /** Knowledge Base articles that have been sent to them. */
   articles: IArticleLink[];
+  /** Nobody in the team has answered yet, and the list has somewhere to say when they do. */
+  unanswered: boolean;
   /** The person has replied and nobody has dealt with it yet. */
   newReply: boolean;
 }
@@ -78,6 +81,8 @@ export interface IReportItem {
 export interface IHelpdeskService extends ISupportHubService {
   /** The teams whose requests this user may manage. SharePoint decides, from the permissions on each list. */
   getMyTeams(): Promise<TeamKey[]>;
+  /** The Helpdesk's own page. */
+  getHelpdeskUrl(): string;
   /** The sites whose requests to a team this user may manage. */
   getDeskSites(team: TeamKey): Promise<ISite[]>;
   /** From all of the user's sites together. If some of them can't be loaded, the rest still are. */
@@ -98,6 +103,8 @@ export interface IHelpdeskService extends ISupportHubService {
   logRequest(team: TeamKey, person: IPerson, request: ISupportRequest): Promise<number>;
   /** For one site, or all of the user's. */
   getReport(team: TeamKey, site?: string): Promise<IReport>;
+  /** How soon a team has been answering lately. Nothing without enough requests, or if this user can't see all the sites. */
+  getTypicalTime(team: TeamKey): Promise<ITypicalTime | undefined>;
 }
 
 interface IDeskItem {
@@ -116,12 +123,15 @@ interface IDeskItem {
   Cc?: string;
   RaisedBy?: string;
   Articles?: string;
+  FirstReply?: string | null; // eslint-disable-line @rushstack/no-new-null
   Author?: { Title?: string; EMail?: string; Name?: string };
   AssignedTo?: { Id: number; Title: string };
 }
 
 /** "Override List Behaviors", which lets staff see requests they didn't send, and editing. */
 const CAN_MANAGE: number = 0x100 + 0x4;
+/** Recent enough to be fair, and long enough to have plenty of requests. */
+const TYPICAL_DAYS: number = 60;
 const MONTHS: number = 6;
 
 const firstName = (name: string): string => name.trim().split(/\s+/)[0];
@@ -192,6 +202,10 @@ export function buildReport(items: IReportItem[], now: Date = new Date()): IRepo
 
 export class HelpdeskService extends SupportHubService implements IHelpdeskService {
 
+  public getHelpdeskUrl(): string {
+    return this._helpdeskUrl || `${this._siteUrl}/SitePages/Helpdesk.aspx`;
+  }
+
   public async getMyTeams(): Promise<TeamKey[]> {
     const teams: TeamKey[] = ['it', 'siteTeam'];
     const sites: ISite[][] = await Promise.all(teams.map(team => this.getDeskSites(team).catch(() => [])));
@@ -221,7 +235,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
   private async _getQueueAt(team: TeamKey, site: string, resolved: boolean, older: boolean = false): Promise<IDeskRequest[]> {
     const equipment: string = team === 'it' ? ',Equipment' : '';
     const data = await this._get<{ value: IDeskItem[] }>(
-      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf${older ? '' : ',Cc,RaisedBy,Articles'}` +
+      `${this._teamListUrl(team, site)}/items?$select=Id,Title,Status,Created,Modified,Location,Category,Description,Priority,NewReply,OnBehalfOf${older ? '' : ',Cc,RaisedBy,Articles,FirstReply'}` +
       `${equipment},Author/Title,Author/EMail,Author/Name,AssignedTo/Id,AssignedTo/Title&$expand=Author,AssignedTo` +
       (resolved ? `&$filter=Status eq '${RESOLVED}'&$orderby=Id desc&$top=300` : `&$filter=Status ne '${RESOLVED}'&$orderby=Id desc&$top=1000`)
     );
@@ -245,6 +259,7 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
         cc: readCc(item.Cc),
         raisedBy: item.RaisedBy || '',
         articles: readArticles(item.Articles),
+        unanswered: !older && !item.FirstReply,
         priority: item.Priority || 'Normal',
         newReply: item.NewReply === 'Yes',
         reporter: person || { name: item.Author?.Title || 'Unknown', email: item.Author?.EMail || signInAddress(item.Author?.Name), key: item.Author?.Name || '' },
@@ -321,6 +336,8 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
     if (changes.equipment !== undefined && request.team === 'it') { fields.Equipment = changes.equipment; }
     if (changes.assignedTo !== undefined) { fields.AssignedToId = changes.assignedTo ? changes.assignedTo.id : null; }
     if (statusChanged) { fields.ResolvedDate = changes.status === RESOLVED ? new Date().toISOString() : null; }
+
+    if (request.unanswered && (changes.reply || changes.status === RESOLVED)) { fields.FirstReply = new Date().toISOString(); }
 
     let version: number = 0;
     if (tellReporter) {
@@ -440,6 +457,18 @@ export class HelpdeskService extends SupportHubService implements IHelpdeskServi
       link: this._personLink(ref)
     }, { asTeam: true, cc: request.cc }).catch(() => undefined);
     return id;
+  }
+
+  public async getTypicalTime(team: TeamKey): Promise<ITypicalTime | undefined> {
+    const sites: ISite[] = await this.getDeskSites(team);
+    if (sites.length < this._sites.length) {
+      return undefined;
+    }
+    const since: string = new Date(Date.now() - TYPICAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const lists: { value: { Created: string; FirstReply?: string }[] }[] = await Promise.all(sites.map(s => this._get<{ value: { Created: string; FirstReply?: string }[] }>(
+      `${this._teamListUrl(team, s.key)}/items?$select=Created,FirstReply&$filter=Created ge datetime'${since}'&$orderby=Id desc&$top=2000`)));
+    return typicalTime(lists.reduce<{ created: string; answered: string }[]>((all, { value }) =>
+      all.concat(value.filter(item => item.FirstReply).map(item => ({ created: item.Created, answered: item.FirstReply! }))), []));
   }
 
   public async getReport(team: TeamKey, site?: string): Promise<IReport> {

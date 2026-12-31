@@ -136,6 +136,13 @@ function Set-Area([string] $Name, [string] $Url, [string] $Audience, [bool] $IsN
   Set-StaffOnly $feedbackId $Name 'Full Control'
   Set-PnPListPermission -Identity $feedbackId -Group "$Name Readers" -AddRole 'Contribute'
 
+  # How many people each article helped, for the intranet cards. Readers can see the totals, but not the answers.
+  $figuresId = Get-OrAddList 'Article figures' 'Lists/ArticleFigures'
+  Set-PnPList -Identity $figuresId -BreakRoleInheritance -NoCrawl | Out-Null
+  Add-Columns $figuresId ([ordered]@{ Figures = 'Note', 'Figures', '' })
+  Set-StaffOnly $figuresId $Name 'Contribute'
+  Set-PnPListPermission -Identity $figuresId -Group "$Name Readers" -AddRole 'Read'
+
   if (-not $IsNew) { Write-Host '  Up to date.'; return }
   foreach ($person in $Writers) {
     try { Add-PnPGroupMember -LoginName $person -Group "$Name Writers" }

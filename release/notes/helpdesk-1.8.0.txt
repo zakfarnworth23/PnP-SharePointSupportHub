@@ -1,3 +1,5 @@
+Service status page, if you have the Intranet Cards
+Keeps the time of the first answer, so the cards can say how soon you usually answer
 The list of requests fits an iPad or a smaller window. Names no longer run down the page
 Articles you send open in the Knowledge Base’s own design
 Insert Knowledge Base articles into replies and notes, if you have it. The request shows what was sent

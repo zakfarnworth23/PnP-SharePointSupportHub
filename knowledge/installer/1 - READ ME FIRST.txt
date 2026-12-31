@@ -1,4 +1,4 @@
-SUPPORT HUB KNOWLEDGE BASE 1.2.3
+SUPPORT HUB KNOWLEDGE BASE 1.3.0
 
 Help articles that people can search and browse, with templates and approvals.
 It is optional, and works with or without the Support Hub. If the Support Hub is

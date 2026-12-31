@@ -6,27 +6,40 @@ import { Icon } from './Icons';
 import { HubContent, type ISupportHubProps } from './SupportHub';
 import { useHub } from './useHub';
 import { OPEN_PANEL_EVENT, type IOpenPanel } from '../services/IKnowledgeService';
-import { OPEN_REQUEST, type TeamKey } from '../services/ISupportHubService';
+import { OPEN_REQUEST, OPEN_TEAM, type TeamKey } from '../services/ISupportHubService';
 
 export interface ISidePanelProps extends ISupportHubProps {
   defaultOpen?: boolean;
 }
 
+interface ITarget {
+  team?: TeamKey;
+  request?: string;
+  /** Goes up each time, so that asking for the same thing again starts afresh. */
+  times: number;
+}
+
+const toTeam = (value: unknown): TeamKey | undefined => value === 'it' || value === 'siteTeam' ? value : undefined;
+
+function readAddress(): ITarget {
+  const query: URLSearchParams = new URLSearchParams(window.location.search);
+  return { request: query.get(OPEN_REQUEST) || undefined, team: toTeam(query.get(OPEN_TEAM)), times: 0 };
+}
+
 /** A tab on the right-hand edge of the screen that slides the Support Hub out. */
 export const SidePanel: React.FC<ISidePanelProps> = ({ defaultOpen = false, ...props }) => {
-  // From the button in an email. Closing the panel forgets it.
-  const [openRequest, setOpenRequest] = React.useState(() => new URLSearchParams(window.location.search).get(OPEN_REQUEST) || undefined);
-  const [open, setOpen] = React.useState(defaultOpen || !!openRequest);
-  const [openTeam, setOpenTeam] = React.useState<{ team: TeamKey; times: number }>();
-  const close = (): void => { setOpen(false); setOpenRequest(undefined); setOpenTeam(undefined); };
-  // From the contact button in the Knowledge Base.
+  // From the button in an email, the Knowledge Base or a card on the intranet. Closing the panel forgets it.
+  const [target, setTarget] = React.useState<ITarget>(readAddress);
+  const [open, setOpen] = React.useState(defaultOpen || !!target.request || !!target.team);
+  const close = (): void => { setOpen(false); setTarget(previous => ({ times: previous.times })); };
   React.useEffect(() => {
     const onOpen = (event: Event): void => {
-      const detail: IOpenPanel = (event as CustomEvent<IOpenPanel>).detail;
-      if (detail?.team === 'it' || detail?.team === 'siteTeam') {
+      const detail: IOpenPanel = (event as CustomEvent<IOpenPanel>).detail || {};
+      const team: TeamKey | undefined = toTeam(detail.team);
+      const request: string | undefined = typeof detail.request === 'string' && detail.request ? detail.request : undefined;
+      if (team || request || detail.home) {
         detail.handled = true;
-        setOpenRequest(undefined);
-        setOpenTeam(previous => ({ team: detail.team, times: (previous?.times || 0) + 1 }));
+        setTarget(previous => ({ team, request, times: previous.times + 1 }));
         setOpen(true);
       }
     };
@@ -62,7 +75,7 @@ export const SidePanel: React.FC<ISidePanelProps> = ({ defaultOpen = false, ...p
           content: { height: '100%', padding: 0 }
         }}
       >
-        <HubContent key={openTeam?.times || 0} {...props} hub={hub} openRequest={openRequest} openTeam={openTeam?.team} onClose={close} />
+        <HubContent key={target.times} {...props} hub={hub} openRequest={target.request} openTeam={target.team} onClose={close} />
       </Panel>
     </ThemeProvider>
   );

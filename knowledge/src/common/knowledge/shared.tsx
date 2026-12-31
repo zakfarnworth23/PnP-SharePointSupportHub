@@ -30,7 +30,7 @@ export const ContactButton: React.FC<{ area: IArea; settings: IHubSettings; text
     return null;
   }
   const contact = (): void => {
-    if (area.team && openPanel(area.team)) {
+    if (area.team && openPanel({ team: area.team })) {
       return;
     }
     if (/^https:\/\//i.test(area.contact)) {

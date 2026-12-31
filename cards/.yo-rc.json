@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "support-hub-cards",
+    "environment": "spo",
+    "packageManager": "npm",
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "react",
+    "componentName": "SupportCard",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.24.0",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "support-hub-cards",
+    "libraryId": "2f7c9b15-3e64-4d0a-a8b1-5c9e04d7f6a2",
+    "solutionShortDescription": "Support Hub Intranet Cards",
+    "skipFeatureDeployment": true
+  }
+}

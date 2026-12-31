@@ -7,17 +7,28 @@ const problems = [];
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 const SHARED = [
-  'src/common/theme.ts', 'src/common/components/Icons.tsx', 'src/common/components/useHub.ts', 'src/common/components/usePolling.ts', 'src/common/components/PeopleField.tsx',
+  'src/common/theme.ts', 'src/common/components/Icons.tsx', 'src/common/components/useHub.ts', 'src/common/components/usePolling.ts', 'src/common/services/sharePoint.ts',
   'src/common/services/ISupportHubService.ts', 'src/common/services/IKnowledgeService.ts', 'src/common/services/KnowledgeService.ts', 'src/common/services/SupportHubService.ts', 'src/common/services/attachments.ts',
   'src/common/services/unread.ts', 'src/common/channel.ts', 'src/common/services/emails.ts', 'src/common/services/logo.ts', 'installer/Files/Common.ps1'
 ];
 for (const file of SHARED) {
-  for (const other of ['helpdesk', 'knowledge']) {
+  for (const other of ['helpdesk', 'knowledge', 'cards']) {
     if (read(`panel/${file}`) !== read(`${other}/${file}`)) { problems.push(`${file} is different in panel and ${other}. Copy the change to both.`); }
   }
 }
-for (const file of ['src/common/components/LinkText.tsx', 'src/common/components/useArticles.ts']) {
-  if (read(`panel/${file}`) !== read(`helpdesk/${file}`)) { problems.push(`${file} is different in panel and helpdesk. Copy the change to both.`); }
+// Only some of the apps have these. The first one is where to change them.
+const PARTLY_SHARED = {
+  'src/common/components/PeopleField.tsx': ['panel', 'helpdesk', 'knowledge'],
+  'src/common/components/LinkText.tsx': ['panel', 'helpdesk'],
+  'src/common/components/useArticles.ts': ['panel', 'helpdesk'],
+  'src/common/services/HelpdeskService.ts': ['helpdesk', 'cards'],
+  'src/common/services/StatusService.ts': ['helpdesk', 'cards'],
+  'src/common/services/serviceStatus.ts': ['helpdesk', 'cards']
+};
+for (const [file, [first, ...others]] of Object.entries(PARTLY_SHARED)) {
+  for (const other of others) {
+    if (read(`${first}/${file}`) !== read(`${other}/${file}`)) { problems.push(`${file} is different in ${first} and ${other}. Copy the change to both.`); }
+  }
 }
 for (const copy of COPIES) {
   if (read(copy) !== makeDefaults()) { problems.push(`${copy} is out of date. Run: node release/emails.mjs`); }

@@ -1014,3 +1014,46 @@ $font: "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystem
     }
   }
 }
+
+.serviceStatus {
+  display: grid;
+  gap: 14px;
+  max-width: 900px;
+
+  section {
+    display: grid;
+    grid-template-columns: 170px 140px minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    align-items: start;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--hub-line);
+
+    > strong {
+      padding-top: 6px;
+      font-weight: 600;
+    }
+  }
+}
+
+.serviceWords {
+  display: grid;
+  gap: 8px;
+}
+
+.serviceButtons,
+.serviceAdd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+@container (max-width: 700px) {
+  .serviceStatus section {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .serviceWords {
+    grid-column: 1 / -1;
+  }
+}

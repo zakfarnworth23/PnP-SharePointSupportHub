@@ -10,9 +10,11 @@ import { Icon } from '../components/Icons';
 import { useHub } from '../components/useHub';
 import { usePolling } from '../components/usePolling';
 import { CHANNEL } from '../channel';
+import type { IStatusService } from '../services/serviceStatus';
 import { explainLoadError, RESOLVED, siteName, WAITING, type IFormChoices, type ISite, type TeamKey } from '../services/ISupportHubService';
 import type { IDeskRequest, IHelpdeskService, IStaffMember } from '../services/HelpdeskService';
 import { LogRequest } from './LogRequest';
+import { ServiceStatus } from './ServiceStatus';
 import { Reports } from './Reports';
 import { RequestView } from './RequestView';
 import { isAfter, readStored, requestKey, store } from '../services/unread';
@@ -21,6 +23,8 @@ import { Avatar, renderCaret, Status, timeAgo, toOptions } from './shared';
 
 export interface IHelpdeskProps {
   service: IHelpdeskService;
+  /** For the Service status page. */
+  status?: IStatusService;
   userName: string;
   userEmail: string;
   version: string;
@@ -61,6 +65,10 @@ export function sortRequests(requests: IDeskRequest[], sort: string): IDeskReque
     || recent(a, b));
 }
 
+type Page = 'queue' | 'reports' | 'log' | 'status';
+const DAY_MS: number = 24 * 60 * 60 * 1000;
+const TIMES_KEY: string = 'support-hub-times';
+
 /** The team and request in a link from an email. */
 function readLink(): { team?: string; request?: string } {
   const query: URLSearchParams = new URLSearchParams(window.location.search);
@@ -69,7 +77,7 @@ function readLink(): { team?: string; request?: string } {
   return { team, request: id ? requestKey({ team: (team || 'it') as TeamKey, site: query.get('site') || '', id }) : undefined };
 }
 
-export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmail, version }) => {
+export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, status, userName, userEmail, version }) => {
   const hub = useHub(service, userEmail, true, false);
   const { settings, theme } = hub;
   const [link] = React.useState(readLink);
@@ -83,7 +91,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   /** Why something couldn't be loaded, or empty. */
   const [failed, setFailed] = React.useState('');
   const [view, setView] = React.useState<View>('All open');
-  const [page, setPage] = React.useState<'queue' | 'reports' | 'log'>('queue');
+  const [page, setPage] = React.useState<Page>('queue');
   const [openId, setOpenId] = React.useState<string | undefined>(link.request);
   const [site, setSite] = React.useState<string>();
   const [search, setSearch] = React.useState('');
@@ -116,6 +124,22 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
       setTeam(mine.filter(t => t === link.team)[0] || mine[0] || 'it');
     }, () => setTeams([]));
   }, [service, ready]);
+
+  // Only with the intranet cards, and only for people who can change it.
+  const [canSetStatus, setCanSetStatus] = React.useState(false);
+  React.useEffect(() => {
+    if (!ready || !status || !teams?.length) {
+      return;
+    }
+    status.canEdit().then(setCanSetStatus, () => undefined);
+    // The cards say how soon each team usually answers. Only staff can work that out, so the Helpdesk does it once a day.
+    if (Date.now() - (readStored<number>(() => localStorage, TIMES_KEY) || 0) > DAY_MS) {
+      store(() => localStorage, TIMES_KEY, Date.now());
+      teams.forEach(t => {
+        service.getTypicalTime(t).then(time => time && status.saveTypicalTime(t, time)).catch(() => undefined);
+      });
+    }
+  }, [service, status, ready, teams]);
 
   const allowed: boolean = !!teams && teams.indexOf(team) !== -1;
   // Stops a slow answer for one team appearing after switching to the other.
@@ -186,7 +210,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
     await Promise.all([load(), resolved || wantsResolved ? loadResolved() : undefined]);
   };
   usePolling(refresh, openId === undefined ? LIST_REFRESH_MS : REQUEST_REFRESH_MS, allowed);
-  const go = (next: Partial<{ view: View; page: 'queue' | 'reports' | 'log' }>): void => {
+  const go = (next: Partial<{ view: View; page: Page }>): void => {
     hover.hide();
     setView(next.view || view);
     setPage(next.page || 'queue');
@@ -274,6 +298,9 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
   );
 
   const renderMain = (): React.ReactElement => {
+    if (page === 'status' && status) {
+      return <ServiceStatus status={status} />;
+    }
     if (page === 'reports') {
       return <Reports key={`${team} ${site}`} service={service} team={team} site={site} siteFilter={siteFilter} />;
     }
@@ -315,6 +342,7 @@ export const Helpdesk: React.FC<IHelpdeskProps> = ({ service, userName, userEmai
       ))}
       <hr />
       <button type="button" className={styles.navItem} aria-current={page === 'reports' ? 'page' : undefined} onClick={() => go({ page: 'reports' })}>Reports</button>
+      {canSetStatus && <button type="button" className={styles.navItem} aria-current={page === 'status' ? 'page' : undefined} onClick={() => go({ page: 'status' })}>Service status</button>}
       <div className={styles.option}>
         <Checkbox label="Show messages when I hover" checked={hover.enabled} onChange={(_, checked) => hover.setEnabled(!!checked)} />
       </div>

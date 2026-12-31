@@ -77,7 +77,7 @@ writeFileSync(join(site, 'latest.json'), JSON.stringify({ channel, released: new
 for (const flow of FLOWS) { copyFileSync(join(root, flow.from), join(site, flow.file)); }
 const flowLink = f => `<li><a href="/${f.file}">${f.name}</a>: ${f.summary}</li>`;
 
-const [hub, knowledge] = PRODUCTS;
+const [hub, knowledge, cards] = PRODUCTS;
 const install = product => {
   const file = commandFile(product);
   return `<h3>Download and double-click</h3>
@@ -101,6 +101,11 @@ ${install(hub)}
 <h2>Install or update the Knowledge Base</h2>
 <p>Optional. Help articles that people can search, with templates, approvals and a private area for IT. It works on its own. If Support Hub is there, it connects by itself: staff can send articles from the Helpdesk, and people find them in the side panel.</p>
 ${install(knowledge)}
+</section>
+<section>
+<h2>Install or update the Intranet Cards</h2>
+<p>Optional, and needs Support Hub. Cards for your home page that show people a reply to their request, a service that isn’t working or a help article. The article cards need the Knowledge Base too.</p>
+${install(cards)}
 </section>
 <section>
 <h2>Power Automate flows</h2>

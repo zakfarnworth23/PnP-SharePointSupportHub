@@ -1,0 +1,16 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "support-card-web-part": {
+      "components": [
+        {
+          "entrypoint": "./lib/webparts/supportCard/SupportCardWebPart.js",
+          "manifest": "./src/webparts/supportCard/SupportCardWebPart.manifest.json"
+        }
+      ]
+    }
+  },
+  "externals": {},
+  "localizedResources": {}
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "support-hub-cards",
+    "id": "2f7c9b15-3e64-4d0a-a8b1-5c9e04d7f6a2",
+    "version": "1.0.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "developer": {
+      "name": "Support Hub",
+      "websiteUrl": "",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "Support Hub Intranet Cards"
+      },
+      "longDescription": {
+        "default": "Cards for an intranet that show requests, help articles and service status."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "Support Hub Intranet Cards",
+        "description": "The support card web part.",
+        "id": "d81a4e37-0b96-4c52-9f6d-7e23c5b08a14",
+        "version": "1.0.0.0"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/support-hub-cards.sppkg"
+  }
+}

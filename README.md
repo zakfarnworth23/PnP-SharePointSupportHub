@@ -1,12 +1,13 @@
 # Support Hub for SharePoint
 
-Two SharePoint Framework apps that share the same lists, an optional Knowledge Base, and the releases site they are installed from.
+Two SharePoint Framework apps that share the same lists, an optional Knowledge Base and optional intranet cards, and the releases site they are installed from.
 
 | Folder | What it is |
 | --- | --- |
 | [`panel`](panel) | The Support tab on every page, where staff send requests and follow them |
 | [`helpdesk`](helpdesk) | The full page where IT Support and the Site Team manage requests |
 | [`knowledge`](knowledge) | Optional. Help articles, with search, templates and approvals |
+| [`cards`](cards) | Optional. Cards for an intranet that show requests, help articles and service status |
 | [`release`](release) | Makes the releases site and the updater |
 | [`tools/flows`](tools/flows) | Makes and tests the Power Automate packages in the `flow` folders |
 
@@ -23,7 +24,7 @@ The addresses are in `release/apps.mjs`.
 
 ### Password
 
-`middleware.js` asks for a password before Vercel serves anything except `install.ps1` and `knowledge-base.ps1`, which are the scripts that ask for it. Set it as `RELEASES_PASSWORD` in the Vercel project's environment variables, at least 12 characters, then redeploy. Changing it signs everyone out. Without it, the site stays shut.
+`middleware.js` asks for a password before Vercel serves anything except `install.ps1`, `knowledge-base.ps1` and `intranet-cards.ps1`, which are the scripts that ask for it. Set it as `RELEASES_PASSWORD` in the Vercel project's environment variables, at least 12 characters, then redeploy. Changing it signs everyone out. Without it, the site stays shut.
 
 To release a change:
 

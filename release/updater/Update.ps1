@@ -1,7 +1,7 @@
 # Signs in to a Microsoft 365 tenant, looks at what is installed there, and sets up or updates it to match.
-# With -Product knowledge it does the Knowledge Base, and only updates the Support Hub if that is already there.
+# With -Product knowledge or cards it does that one, and only updates the others if they are already there.
 # Started by install.ps1, which asks for the releases password. Common.ps1 is the installers' own copy.
-param([string] $BaseUrl = '__BASE_URL__', [ValidateSet('hub', 'knowledge')] [string] $Product = 'hub')
+param([string] $BaseUrl = '__BASE_URL__', [ValidateSet('hub', 'knowledge', 'cards')] [string] $Product = 'hub')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $channel = '__CHANNEL__'
@@ -102,7 +102,7 @@ function Get-Tenant {
 
 # Reads what is installed from the tenant itself. Without an app registration, the installer has never run there.
 function Get-InstalledVersions($Tenant, $Apps) {
-  $installed = @{ IsSetUp = $false; HasKnowledge = $false }
+  $installed = @{ IsSetUp = $false; HasKnowledge = $false; HasCards = $false }
   if (-not $Tenant.ClientId) { return $installed }
   Install-PnP
   $script:clientId = $Tenant.ClientId
@@ -119,7 +119,7 @@ function Get-InstalledVersions($Tenant, $Apps) {
     $files = @()
     try { $files = @(Get-PnPListItem -List "$((Find-List 'AppCatalog').Id)") } catch { Write-Verbose 'The names below still work.' }
     $found = @(Get-PnPApp -Scope Tenant)
-    foreach ($key in 'panel', 'helpdesk', 'knowledge') {
+    foreach ($key in 'panel', 'helpdesk', 'knowledge', 'cards') {
       $wanted = $Apps.$key
       $ids = @($files | Where-Object { "$($_['FileLeafRef'])" -eq $wanted.package -or "$($_['AppProductID'])".Trim('{}') -eq $wanted.id } | ForEach-Object { "$($_['UniqueId'])" })
       $app = $found | Where-Object { $ids -contains "$($_.Id)" -or $_.Title -eq $wanted.title } | Select-Object -First 1
@@ -130,6 +130,7 @@ function Get-InstalledVersions($Tenant, $Apps) {
     Connect-Site $hubUrl
     $installed.Started = [bool] (Find-List 'Lists/SupportHubSettings')
     $installed.IsSetUp = $installed.Started -and [bool] $installed['panel']
+    $installed.HasCards = [bool] $installed['cards'] -and [bool] (Find-List 'Lists/SupportHubStatus')
     $installed.NewSites = @(Get-Sites | Where-Object { -not $_.SetUpAs -and $_.Name } | ForEach-Object { $_.Name })
   }
   if ($portal) {
@@ -156,7 +157,7 @@ function Get-App($App) {
 }
 
 try {
-  Write-Host "`n$(if ($Product -eq 'hub') { 'SUPPORT HUB' } else { 'KNOWLEDGE BASE' }) INSTALLER" -ForegroundColor Cyan
+  Write-Host "`n$(@{ hub = 'SUPPORT HUB'; knowledge = 'KNOWLEDGE BASE'; cards = 'INTRANET CARDS' }[$Product]) INSTALLER" -ForegroundColor Cyan
   if ($channel -eq 'test') { Write-Host 'This one installs TEST versions.' -ForegroundColor Yellow }
   if ($BaseUrl -notmatch '^https://' -and $BaseUrl -notmatch '^http://localhost') { throw 'Releases must come from an https address.' }
   Assert-PowerShell
@@ -174,14 +175,19 @@ try {
     if ($installed.Started -and -not $installed.IsSetUp) { Write-Host '  An earlier set-up here was not finished, so this finishes it. Everything already there is kept.' }
     elseif (-not $installed.IsSetUp) { Write-Host '  Support Hub is not set up here yet, so this sets up everything.' }
   }
+  elseif ($Product -eq 'cards') {
+    if (-not $installed.IsSetUp) { throw "The cards need Support Hub, which is not set up here yet. Set it up first: irm $BaseUrl/install.ps1 | iex" }
+    if (-not $installed.HasCards) { Write-Host '  The Intranet Cards are not set up here yet, so this adds them.' }
+    if (-not $installed.HasKnowledge) { Write-Host '  There is no Knowledge Base here, so the two article cards will stay hidden until there is.' }
+  }
   else {
     if (-not $installed.HasKnowledge) { Write-Host '  The Knowledge Base is not set up here yet, so this sets it up.' }
     if ($installed.IsSetUp) { Write-Host '  Support Hub is here, so the Knowledge Base connects to it.' }
   }
 
-  # The Knowledge Base is only added when it's asked for, and so is the Support Hub. What's there already is kept up to date.
-  $ready = @{ panel = $installed.IsSetUp; helpdesk = $installed.IsSetUp; knowledge = $installed.HasKnowledge }
-  $keys = 'panel', 'helpdesk', 'knowledge' | Where-Object { $latest.apps.$_.product -eq $Product -or $ready[$_] }
+  # The optional ones are only added when they're asked for, and so is the Support Hub. What's there already is kept up to date.
+  $ready = @{ panel = $installed.IsSetUp; helpdesk = $installed.IsSetUp; knowledge = $installed.HasKnowledge; cards = $installed.HasCards }
+  $keys = 'panel', 'helpdesk', 'knowledge', 'cards' | Where-Object { $latest.apps.$_.product -eq $Product -or $ready[$_] }
   $wanted = [ordered]@{}
   foreach ($key in $keys) {
     $app = $latest.apps.$key
@@ -213,12 +219,12 @@ try {
     $wanted.knowledge = $true
   }
   if (-not $wanted.Count) {
-    $example = if ($Product -eq 'hub') { 'a site' } else { 'an area' }
-    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Run it again anyway, for example to add $example`?")) { return }
+    $example = @{ hub = ', for example to add a site'; knowledge = ', for example to add an area'; cards = '' }[$Product]
+    if (-not (Confirm-Yes "`nEverything is up to date on $($tenant.Name).sharepoint.com. Run it again anyway$example`?")) { return }
     $latest.apps.PSObject.Properties | Where-Object { $_.Value.product -eq $Product } | ForEach-Object { $wanted[$_.Name] = $true }
   }
   elseif (-not (Confirm-Yes "`nInstall on $($tenant.Name).sharepoint.com now?")) { Write-Host 'Nothing was changed.'; return }
-  $new = @('panel', 'helpdesk', 'knowledge' | Where-Object { $wanted[$_] } | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } })
+  $new = @('panel', 'helpdesk', 'knowledge', 'cards' | Where-Object { $wanted[$_] } | ForEach-Object { @{ Key = $_; App = $latest.apps.$_ } })
 
   # Each tenant has its own folder, because the flows in it are filled in for that tenant's sites.
   $documents = [Environment]::GetFolderPath('MyDocuments')
@@ -236,6 +242,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "$($item.App.name) wasn't finished. Run this again once the message above is sorted out." }
   }
   Write-Host "`nALL DONE on $($tenant.Name).sharepoint.com" -ForegroundColor Green
+  if ($Product -eq 'hub' -and -not $installed.HasCards) { Write-Host "`nThere are also cards for your intranet home page, if you want them: irm $BaseUrl/intranet-cards.ps1 | iex" }
   if ($Product -eq 'hub' -and -not $installed.HasKnowledge) { Write-Host "`nThere is also a Knowledge Base for help articles, if you want one: irm $BaseUrl/knowledge-base.ps1 | iex" }
   $flows = @(Get-ChildItem -Path (Join-Path $downloads '*/Flows/*.zip') -ErrorAction SilentlyContinue)
   if ($flows) {
